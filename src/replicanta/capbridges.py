@@ -31,16 +31,18 @@ from __future__ import annotations
 
 import atexit
 import contextlib
+import ipaddress
 import json
 import os
 import selectors
-import shutil
 import signal
+import socket
 import subprocess
 import threading
 import time
 from pathlib import Path
-from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 MAX_PROCS_PER_MODULE = 2
 OUTPUT_CAP = 256 * 1024  # per-child retained output (newest kept)
@@ -277,10 +279,10 @@ class ProcessBridge:
         if not args:
             raise ValueError("empty argv")
         if "/" not in args[0]:
-            found = shutil.which(args[0])
-            if found is None:
-                raise ValueError(f"binary not found: {args[0]}")
-            args[0] = found
+            # No PATH lookups: a bare name would execute whatever binary of
+            # that name happens to be installed. Module bridges spawn only
+            # binaries discovered as explicit paths (externals.py).
+            raise ValueError(f"spawn requires an explicit path, not a PATH lookup: {args[0]}")
         with self._lock:
             if len(self._procs) >= MAX_PROCS_PER_MODULE:
                 raise ValueError("process limit reached (2 per module)")
@@ -393,6 +395,7 @@ class HttpBridge:
         url = str(url)
         if not url.startswith(("http://", "https://")):
             raise ValueError("only http(s) URLs are allowed")
+        _validate_http_url(url)
         timeout = float(_opt(opts, "timeout", HTTP_TIMEOUT))
         headers = {}
         raw_headers = _opt(opts, "headers")
@@ -404,7 +407,7 @@ class HttpBridge:
             headers.setdefault("Content-Type", "application/json")
         request = Request(url, data=data, method=method, headers=headers)
         try:
-            with urlopen(request, timeout=timeout) as response:
+            with _OPENER.open(request, timeout=timeout) as response:
                 raw = response.read(HTTP_MAX_BYTES + 1)
                 status = response.status
         except Exception as exc:
@@ -414,6 +417,41 @@ class HttpBridge:
         if status >= 400:
             raise ValueError(f"http {status}")
         return {"status": status, "body": raw.decode("utf-8", "replace")}
+
+
+def _validate_http_url(url):
+    """SSRF guard: the host must not resolve to a link-local, multicast, or
+    unspecified address (cloud metadata lives at 169.254.169.254). Loopback
+    and LAN hosts stay allowed on purpose — local bridges (the tendon-hand
+    arm service, local LLMs) are a core feature. Raises ValueError."""
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+    except ValueError as exc:
+        raise ValueError(f"bad URL: {exc}") from exc
+    if not host:
+        raise ValueError("URL has no host")
+    try:
+        infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+    except OSError as exc:
+        raise ValueError(f"cannot resolve host {host!r}: {exc}") from exc
+    for info in infos:
+        addr = ipaddress.ip_address(info[4][0])
+        if addr.is_link_local or addr.is_multicast or addr.is_unspecified:
+            raise ValueError(f"URL host {host!r} resolves to a blocked address ({addr})")
+
+
+class _ValidatingRedirectHandler(HTTPRedirectHandler):
+    """Re-validate every redirect target: a 302 must not bounce a module's
+    request into the link-local range the initial URL was checked against."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _validate_http_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = build_opener(_ValidatingRedirectHandler)
 
 
 class FsBridge:

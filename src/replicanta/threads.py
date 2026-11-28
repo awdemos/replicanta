@@ -68,6 +68,9 @@ class ThreadPool:
         **kwargs,
     ) -> str:
         """Submit ``fn(*args, **kwargs)`` and track it under ``thread_id``."""
+        if thread_id in self.pending:
+            # Overwriting would orphan the in-flight future silently.
+            raise ValueError(f"duplicate thread id: {thread_id}")
         future = self.executor.submit(fn, *args, **kwargs)
         self.pending[thread_id] = future
         return thread_id

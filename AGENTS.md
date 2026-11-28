@@ -6,8 +6,11 @@ Replicanta is a local, neurosymbolic AI companion written in Python. It couples 
 
 ```
 src/replicanta/    # Core package (organism, memory, hooks, TUI, etc.)
-modules/           # Persona modules (software-engineer, creative-writer, socratic-philosopher, visual-state)
-scripts/           # Lua hook examples
+modules/           # Lua modules: personas (software-engineer, creative-writer,
+                   # socratic-philosopher) and capabilities (base, visual-state,
+                   # doom-ascii, fly-brain, tendon-hand)
+scripts/           # Lua hook examples plus Python/shell utilities
+                   # (doom_llm_action.py, sim_hand_bridge.py, setup_doom_ascii.sh)
 tests/             # pytest suite
 ci/                # Dagger CI module (Go)
 docs/              # Assets and superpower plans
@@ -120,6 +123,11 @@ dagger call lint --source=.
 - `ctx.process.kill(pid)` is **non-blocking** (SIGTERM now; the watcher
   thread reaps and escalates to SIGKILL). Poll `running()`/`wait()` if the
   child must be gone.
+- `ctx.process.spawn(argv, opts)` requires an explicit path in `argv[0]` —
+  no PATH lookups (binaries come from `externals.py` discovery).
+  `ctx.http` refuses link-local/multicast/unspecified destinations,
+  including via redirects; loopback and LAN stay allowed (local bridges
+  like the tendon-hand arm service are a core feature).
 - `ServiceRegistry.shutdown()` is idempotent: services' `shutdown()` (or
   `stop()`) then `capbridges.shutdown_all(owner=<this registry>)` — child
   processes are owner-scoped so one organism's module reload never reaps

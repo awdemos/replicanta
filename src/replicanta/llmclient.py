@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import re
+import socket
 import threading
 import urllib.error
 import urllib.parse
@@ -78,8 +79,50 @@ def _validate_llm_url(url):
         raise ValueError("LLM URL must have a host")
     if hostname in {"169.254.169.254"}:
         raise ValueError(f"LLM URL host {hostname!r} is not allowed")
+    _check_resolved_host(hostname)
     _warn_if_remote(hostname, url)
     return url
+
+
+_resolved_hosts = set()
+
+
+def _check_resolved_host(hostname):
+    """Block hostnames that resolve into link-local/multicast/unspecified
+    ranges (cloud metadata lives at 169.254.169.254, and a hostname can
+    point there just as an IP literal can). Loopback and private addresses
+    stay allowed: local and LAN backends are the point. Unresolvable hosts
+    pass through — the transport error path already reports them offline."""
+    if hostname in _resolved_hosts:
+        return
+    try:
+        infos = socket.getaddrinfo(hostname, None)
+    except OSError:
+        return
+    for info in infos:
+        addr = ipaddress.ip_address(info[4][0])
+        if addr.is_link_local or addr.is_multicast or addr.is_unspecified:
+            raise ValueError(f"LLM URL host {hostname!r} resolves to a blocked address ({addr})")
+    _resolved_hosts.add(hostname)
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """LLM endpoints have no legitimate redirects: a 3xx from what should be
+    a local API is a misconfigured or hostile endpoint bouncing prompts
+    elsewhere. Refuse as a transport error (URLError) so callers treat it
+    like any other unreachable backend."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.URLError(f"LLM endpoint refused redirect to {newurl!r}")
+
+
+_opener = urllib.request.build_opener(_NoRedirectHandler)
+
+
+def _urlopen(req, timeout):
+    """The one transport seam for LLM HTTP: the no-redirect opener. Tests
+    fake this instead of urllib.request.urlopen."""
+    return _opener.open(req, timeout=timeout)
 
 
 _warned_hosts = set()
@@ -172,7 +215,7 @@ def probe_voice(model=None):
     if llm_backend() == "llama_cpp":
         try:
             req = urllib.request.Request(_llama_cpp_health_url())
-            with urllib.request.urlopen(req, timeout=VOICE_PROBE_TIMEOUT) as resp:  # nosec B310 - local llama-server endpoint
+            with _urlopen(req, VOICE_PROBE_TIMEOUT) as resp:  # nosec B310 - local llama-server endpoint
                 _voice().online = resp.status == 200
         except (urllib.error.URLError, OSError, ValueError):
             _voice().online = False
@@ -182,7 +225,7 @@ def probe_voice(model=None):
     model = model or os.environ.get("OLLAMA_MODEL", DEFAULT_MODEL)
     try:
         req = urllib.request.Request(_tags_url())
-        with urllib.request.urlopen(req, timeout=VOICE_PROBE_TIMEOUT) as resp:  # nosec B310 - local ollama endpoint
+        with _urlopen(req, VOICE_PROBE_TIMEOUT) as resp:  # nosec B310 - local ollama endpoint
             data = json.loads(resp.read().decode())
         names = [m.get("name", "") for m in data.get("models", [])]
         bases = [n.split(":")[0] for n in names]
@@ -297,7 +340,7 @@ def _generate_ollama_stream(prompt, model, timeout, temperature, on_token, max_t
     ).encode()
     req = urllib.request.Request(ollama_url(), data=payload, headers={"Content-Type": "application/json"})
     pieces = []
-    with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310 - local ollama endpoint
+    with _urlopen(req, timeout) as resp:  # nosec B310 - local ollama endpoint
         for raw in resp:
             if not raw:
                 continue
@@ -333,7 +376,7 @@ def _generate_ollama(prompt, model, timeout, temperature):
         }
     ).encode()
     req = urllib.request.Request(ollama_url(), data=payload, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310 - local ollama endpoint
+    with _urlopen(req, timeout) as resp:  # nosec B310 - local ollama endpoint
         data = json.loads(resp.read().decode())
     if data.get("error"):
         raise LLMError(data["error"])
@@ -350,7 +393,7 @@ def _post_llama_cpp_chat(payload, timeout):
         data=json.dumps(payload).encode(),
         headers={"Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310 - local llama-server endpoint
+    with _urlopen(req, timeout) as resp:  # nosec B310 - local llama-server endpoint
         data = json.loads(resp.read().decode())
     if data.get("error"):
         raise LLMError(data["error"])
@@ -445,7 +488,7 @@ def describe_image(image_bytes, model=None, timeout=None):
         }
     ).encode()
     req = urllib.request.Request(ollama_url(), data=payload, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310 - local ollama endpoint
+    with _urlopen(req, timeout) as resp:  # nosec B310 - local ollama endpoint
         data = json.loads(resp.read().decode())
     if data.get("error"):
         raise LLMError(data["error"])

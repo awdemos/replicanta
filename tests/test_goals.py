@@ -210,3 +210,20 @@ def test_active_goal_appears_in_prompt(tmp_path):
     prompt = narration.build_prompt(narration.state_snapshot(org))
     assert "what you are trying to do" in prompt
     assert "learn about the user" in prompt
+
+
+def test_target_count_reads_first_number():
+    assert goals._target_count("learn 3 things in 5 days") == 3
+    assert goals._target_count("no numbers here") == 5
+
+
+def test_stalled_event_fires_once_per_window(tmp_path):
+    org = _organism(tmp_path)
+    goal = org.store.add_goal("learn about the user", marker=0)
+    # push the stall clock past the window with no progress since
+    goal["last_progress_current"] = 0
+    goal["last_progress_cycle"] = org.store.cycle - goals.STALLED_CYCLES
+    first = org._goals_tick()
+    assert any(e["kind"] == "goal_stalled" for e in first)
+    second = org._goals_tick()
+    assert not any(e["kind"] == "goal_stalled" for e in second)

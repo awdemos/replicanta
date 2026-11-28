@@ -100,15 +100,20 @@ class Dataset:
 
     def lineage(self):
         """Return a list of Nodes from root to this dataset, plus edges."""
+        chain = []
+        seen = set()
+        ds = self
+        while ds is not None:
+            if id(ds) in seen:
+                raise ValueError("cycle in dataset lineage")
+            seen.add(id(ds))
+            chain.append(ds)
+            ds = ds.parent
         nodes, edges = [], []
-
-        def walk(ds):
+        for ds in reversed(chain):
             if ds.parent is not None:
-                walk(ds.parent)
                 edges.append((ds.parent.id, ds.id, ds.op[0] if ds.op else ""))
             nodes.append(ds._node)
-
-        walk(self)
         return nodes, edges
 
     def _execute(self):
@@ -272,11 +277,28 @@ def _empty_svg(title, width, height):
 # Bar chart SVG
 # -----------------------------------------------------------------------------
 
+# Row cap for the SVG bar chart: past this the pitch squeezes bars to
+# nothing and rows overflow the chart area (render_text_bars caps at 18).
+MAX_SVG_BAR_ROWS = 24
+
+
+def _row_count_label(shown, total):
+    if shown < total:
+        return f"top {shown} of {total} categories"
+    return f"{total} categories"
+
 
 def render_bar_chart_svg(records, value_key, label_key, title="chart", caption="", cycle=None, width=800, height=460):
     """Render a horizontal bar chart SVG from grouped/sorted records."""
     if not records:
         return _empty_svg(title, width, height)
+
+    # Cap the rows: past ~24 the pitch squeezes bars to nothing and the
+    # 6px gap floor pushes rows past the chart bottom. Records arrive
+    # pre-sorted, so the cap keeps the biggest bars.
+    total = len(records)
+    if total > MAX_SVG_BAR_ROWS:
+        records = records[:MAX_SVG_BAR_ROWS]
 
     values = [float(r.get(value_key, 0) or 0) for r in records]
     labels = [str(r.get(label_key, "?")) for r in records]
@@ -285,8 +307,10 @@ def render_bar_chart_svg(records, value_key, label_key, title="chart", caption="
     margin = {"top": 64, "right": 80, "bottom": 48, "left": 160}
     chart_w = width - margin["left"] - margin["right"]
     chart_h = height - margin["top"] - margin["bottom"]
-    bar_h = min(32, chart_h // max(len(records), 1))
-    gap = max(6, (chart_h - len(records) * bar_h) // max(len(records) - 1, 1))
+    # derive bar+gap from the available height so every row fits exactly
+    pitch = chart_h // len(records)
+    bar_h = max(4, min(32, pitch - 2))
+    gap = pitch - bar_h
     colors = _categorical_palette(len(records))
 
     lines = [
@@ -299,7 +323,7 @@ def render_bar_chart_svg(records, value_key, label_key, title="chart", caption="
         f'  <rect width="{width}" height="{height}" fill="#0b1220" rx="14"/>',
         f'  <text x="{width // 2}" y="34" text-anchor="middle" fill="#e2e8f0" font-size="18" font-family="sans-serif" font-weight="600">{_escape(title)}</text>',
         f'  <text x="{width // 2}" y="54" text-anchor="middle" fill="#94a3b8" font-size="12" font-family="sans-serif">{_escape(caption)}</text>',
-        f'  <text x="{width - margin["right"]}" y="{height - 14}" text-anchor="end" fill="#64748b" font-size="12" font-family="sans-serif">{len(records)} categories · max {_fmt_number(max_v)}</text>',
+        f'  <text x="{width - margin["right"]}" y="{height - 14}" text-anchor="end" fill="#64748b" font-size="12" font-family="sans-serif">{_row_count_label(len(records), total)} · max {_fmt_number(max_v)}</text>',
         f'  <text x="{margin["left"] + chart_w / 2}" y="{height - 32}" text-anchor="middle" fill="#94a3b8" font-size="12" font-family="sans-serif">value (higher is more)</text>',
     ]
 

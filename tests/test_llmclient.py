@@ -26,7 +26,7 @@ def _fake_resp(payload):
 
 
 def _patch_urlopen(monkeypatch, payload):
-    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=None: _fake_resp(payload))
+    monkeypatch.setattr(llmclient, "_urlopen", lambda req, timeout=None: _fake_resp(payload))
 
 
 def test_generate_with_stats_maps_token_counts(monkeypatch):
@@ -70,7 +70,7 @@ def test_generate_with_stats_url_error_propagates(monkeypatch):
     def boom(req, timeout=None):
         raise urllib.error.URLError("connection refused")
 
-    monkeypatch.setattr("urllib.request.urlopen", boom)
+    monkeypatch.setattr(llmclient, "_urlopen", boom)
     with pytest.raises(urllib.error.URLError):
         llmclient.generate_with_stats("prompt", "qwen2.5:3b", 5)
 
@@ -83,7 +83,7 @@ def test_generate_with_stats_sends_expected_payload(monkeypatch):
         captured["timeout"] = timeout
         return _fake_resp({"response": "ok"})
 
-    monkeypatch.setattr("urllib.request.urlopen", spy)
+    monkeypatch.setattr(llmclient, "_urlopen", spy)
     llmclient.generate_with_stats("p", "qwen2.5:3b", 9, temperature=0.3)
     assert captured["body"]["model"] == "qwen2.5:3b"
     assert captured["body"]["prompt"] == "p"
@@ -123,7 +123,7 @@ def test_llama_cpp_generate_sends_expected_payload(monkeypatch):
             }
         )
 
-    monkeypatch.setattr("urllib.request.urlopen", spy)
+    monkeypatch.setattr(llmclient, "_urlopen", spy)
     monkeypatch.setenv("REPLICANTA_LLM_BACKEND", "llama_cpp")
     monkeypatch.setenv("LLAMACPP_URL", "http://localhost:9999")
     llmclient.generate_with_stats("p", "any-model", 9, temperature=0.3)
@@ -157,7 +157,7 @@ def test_llama_cpp_retry_when_reply_empty_at_token_cap(monkeypatch):
             }
         return _fake_resp(payload)
 
-    monkeypatch.setattr("urllib.request.urlopen", spy)
+    monkeypatch.setattr(llmclient, "_urlopen", spy)
     monkeypatch.setenv("REPLICANTA_LLM_BACKEND", "llama_cpp")
     monkeypatch.setenv("LLAMACPP_URL", "http://localhost:9999")
     text, stats = llmclient.generate_with_stats("p", "any-model", 9)
@@ -178,7 +178,7 @@ def test_llama_cpp_no_retry_when_model_stopped_early(monkeypatch):
             }
         )
 
-    monkeypatch.setattr("urllib.request.urlopen", spy)
+    monkeypatch.setattr(llmclient, "_urlopen", spy)
     monkeypatch.setenv("REPLICANTA_LLM_BACKEND", "llama_cpp")
     monkeypatch.setenv("LLAMACPP_URL", "http://localhost:9999")
     text, _ = llmclient.generate_with_stats("p", "any-model", 9)
@@ -205,7 +205,7 @@ def test_llama_cpp_probe_voice_checks_health(monkeypatch):
         captured["url"] = req.full_url
         return FakeResp()
 
-    monkeypatch.setattr("urllib.request.urlopen", spy)
+    monkeypatch.setattr(llmclient, "_urlopen", spy)
     monkeypatch.setenv("REPLICANTA_LLM_BACKEND", "llama_cpp")
     monkeypatch.setenv("LLAMACPP_URL", "http://localhost:9999")
     llmclient.reset_voice()
@@ -265,3 +265,50 @@ def test_llama_cpp_url_rejects_metadata_endpoint(monkeypatch):
 def test_llama_cpp_url_allows_localhost(monkeypatch):
     monkeypatch.setenv("LLAMACPP_URL", "http://localhost:8085")
     assert llmclient.llama_cpp_url() == "http://localhost:8085"
+
+
+def test_ollama_url_blocks_hostname_resolving_to_link_local(monkeypatch):
+    import socket
+
+    fake = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("169.254.169.254", 0))]
+    monkeypatch.setattr(llmclient.socket, "getaddrinfo", lambda *a, **k: fake)
+    llmclient._resolved_hosts.discard("metadata.example")
+    monkeypatch.setenv("OLLAMA_URL", "http://metadata.example/api/generate")
+    with pytest.raises(ValueError, match="blocked"):
+        llmclient.ollama_url()
+
+
+def test_ollama_url_allows_unresolvable_host(monkeypatch):
+    def boom(*a, **k):
+        raise OSError("dns down")
+
+    monkeypatch.setattr(llmclient.socket, "getaddrinfo", boom)
+    llmclient._resolved_hosts.discard("gone.example")
+    monkeypatch.setenv("OLLAMA_URL", "http://gone.example/api/generate")
+    # unresolvable hosts pass validation; the transport error path reports
+    # them as offline like any other unreachable backend
+    assert llmclient.ollama_url() == "http://gone.example/api/generate"
+
+
+def test_urlopen_refuses_redirects():
+    import http.server
+    import threading
+    import urllib.request
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(302)
+            self.send_header("Location", "http://127.0.0.1:1/elsewhere")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{server.server_port}/")
+        with pytest.raises(urllib.error.URLError, match="redirect"):
+            llmclient._urlopen(req, timeout=5)
+    finally:
+        server.shutdown()

@@ -205,7 +205,7 @@ def test_clock_naive_is_treated_as_utc(proc, sys_tree):
     snap = _probe(
         proc,
         sys_tree,
-        clock=lambda: datetime(2026, 8, 7, 14, 30),  # noqa: DTZ001
+        clock=lambda: datetime(2026, 8, 7, 14, 30),
     ).snapshot()
     assert snap["clock_hour"] == 14
     assert snap["clock_minute"] == 30

@@ -1512,6 +1512,7 @@ def test_tui_voice_toggles_speech(monkeypatch, tmp_path):
     spoken greeting (patched out here)."""
     said = []
     monkeypatch.setattr(speech, "available", lambda: True)
+    monkeypatch.setattr(speech, "ready", lambda: True)  # packages present (voice extra not installed here)
     monkeypatch.setattr(speech, "say", lambda text: said.append(text))
     app, _root, logged = _nursery_app(monkeypatch, tmp_path)
     app.dispatch_command("/voice on")
@@ -2082,3 +2083,26 @@ def test_self_goal_candidate_truncates_at_word_boundary(store):
     assert "What do" not in cand["text"]  # no dangling mid-word cut
     words = cand["text"].rstrip("…").split()
     assert " ".join(words) in long_intention  # a clean prefix, word for word
+
+
+def test_wake_leaves_no_pending_futures(tmp_path):
+    scl = tmp_path / "organism.scl"
+    scl.write_text(
+        'rel 0.9::bel("apple", "color", "red")\n'
+        'rel 0.9::bel("apple", "shape", "round")\n'
+        'rel 0.9::bel("ball", "color", "red")\n'
+        'rel 0.9::bel("ball", "shape", "round")\n'
+    )
+    org = Organism(tmp_path)
+    org.load()
+    org._wake()
+    assert org.thread_pool.pending == {}
+
+
+def test_commit_rule_caps_rules(tmp_path):
+    store = BeliefStore(tmp_path)
+    for i in range(store.MAX_RULES + 10):
+        store.commit_rule(f'q{i}(x) = bel(x, "a", "b")', 1)
+    assert len(store.rules) == store.MAX_RULES
+    # the oldest rules are evicted, newest kept
+    assert store.rules[0][0].startswith("q10(")

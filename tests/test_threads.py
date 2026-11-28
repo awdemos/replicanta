@@ -64,3 +64,13 @@ def test_derive_in_thread_runs_rule_against_genome():
     tag, tup = derived[0]
     assert tup == ("cat",)
     assert 0.0 <= tag <= 1.0
+
+
+def test_thread_pool_rejects_duplicate_pending_id():
+    pool = ThreadPool(max_workers=2)
+    try:
+        pool.submit("dup", lambda: time.sleep(0.2) or 1)
+        with pytest.raises(ValueError, match="duplicate"):
+            pool.submit("dup", lambda: 2)
+    finally:
+        pool.shutdown(wait=True)

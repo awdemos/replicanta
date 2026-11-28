@@ -135,7 +135,7 @@ def test_actuation_off_blocks_entity_brain_runs(tmp_path, monkeypatch):
     (org_dir / "organism.scl").write_text("type bel(x: String, a: String, v: String)\n")
     org = Organism(org_dir)
     org.load()
-    org.entity_actuation = False
+    org.store.entity_actuation = False
 
     fake = tmp_path / "wetware"
     fake.write_text(

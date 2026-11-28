@@ -230,6 +230,19 @@ def test_speak_adds_preroll_silence(monkeypatch):
     fake_soundcard.default_speaker = lambda: FakeSpeaker()
     monkeypatch.setitem(sys.modules, "soundcard", fake_soundcard)
 
+    # _speak also imports piper.config for the prosody config; stub it so
+    # the test stays hermetic without the voice extra installed.
+    class FakeSynthesisConfig:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
+    fake_piper = type(sys)("piper")
+    fake_piper_config = type(sys)("piper.config")
+    fake_piper_config.SynthesisConfig = FakeSynthesisConfig
+    fake_piper.config = fake_piper_config
+    monkeypatch.setitem(sys.modules, "piper", fake_piper)
+    monkeypatch.setitem(sys.modules, "piper.config", fake_piper_config)
+
     class FakeVoice:
         def synthesize_wav(self, _text, wav_file, syn_config=None):
             assert syn_config is not None  # prosody config is always passed

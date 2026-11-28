@@ -13,7 +13,8 @@ def default_strategy(goal_text):
 
 def _target_count(text):
     nums = [int(n) for n in re.findall(r"\d+", text)]
-    return nums[-1] if nums else 5
+    # the goal's own number comes first: "learn 3 things in 5 days" targets 3
+    return nums[0] if nums else 5
 
 
 def update_progress(goal, cycle, current):

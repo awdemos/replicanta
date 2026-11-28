@@ -107,8 +107,8 @@ def test_spawn_limit_two_per_module():
 
 def test_spawn_missing_binary_reports_error():
     bridge = capbridges.ProcessBridge()
-    with pytest.raises(ValueError, match="not found"):
-        bridge.spawn(["definitely-not-a-real-binary-xyz"], {})
+    with pytest.raises(ValueError, match="No such file"):
+        bridge.spawn(["/definitely-not-a-real-binary-xyz"], {})
 
 
 def test_pty_stderr_captured_for_failure_reports():
@@ -137,6 +137,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self.send_response(200)
             self.end_headers()
             self.wfile.write(b"x" * (capbridges.HTTP_MAX_BYTES + 10))
+        elif self.path == "/redirect-metadata":
+            self.send_response(302)
+            self.send_header("Location", "http://169.254.169.254/latest/meta-data")
+            self.end_headers()
         else:
             body = b"hello"
             self.send_response(200)
@@ -234,3 +238,21 @@ def test_module_ctx_exposes_bridges(tmp_path):
     assert "probemod" in loader.modules
     out = loader.registry.get("commands").dispatch("/probe", [])
     assert out == "bridges true true true true"
+
+
+def test_spawn_rejects_bare_binary_names():
+    bridge = capbridges.ProcessBridge()
+    with pytest.raises(ValueError, match="explicit path"):
+        bridge.spawn(["sh", "-c", "true"], {})
+
+
+def test_http_blocks_link_local_metadata():
+    http = capbridges.HttpBridge()
+    with pytest.raises(ValueError, match="blocked"):
+        http.get("http://169.254.169.254/latest/meta-data")
+
+
+def test_http_blocks_redirect_to_link_local(http_url):
+    http = capbridges.HttpBridge()
+    with pytest.raises(ValueError, match="blocked"):
+        http.get(http_url + "/redirect-metadata")

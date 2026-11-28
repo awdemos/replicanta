@@ -1363,3 +1363,66 @@ def test_stale_worker_cannot_release_newer_generation(nursery_app):
             assert app._responding is False
 
     asyncio.run(check())
+
+
+def test_stale_worker_reply_is_not_delivered(nursery_app, monkeypatch):
+    """A worker the watchdog already replaced must not speak: its late
+    reply is dropped instead of landing after the fresh generation."""
+    import threading
+
+    app = nursery_app
+    gate = threading.Event()
+    entered = threading.Event()
+    released = threading.Event()
+    delivered = []
+
+    def late_respond(*a, **k):
+        entered.set()
+        gate.wait(5)
+        return "stale reply"
+
+    real_release = app._release_respond
+
+    def spy_release(gen):
+        real_release(gen)
+        released.set()
+
+    monkeypatch.setattr("replicanta.voice.respond", late_respond)
+    monkeypatch.setattr(app, "_set_reply", lambda reply: delivered.append(reply))
+    monkeypatch.setattr(app, "_release_respond", spy_release)
+
+    async def check():
+        async with app.run_test() as pilot:
+            app._maybe_respond("hi")
+            await wait_until(entered.is_set, message="worker to start")
+            # the watchdog fired and a fresh generation took over
+            app._respond_gen += 1
+            app._responding = False
+            gate.set()
+            await wait_until(released.is_set, message="worker finally to run")
+            await pilot.pause()
+            await pilot.pause()
+            assert delivered == []
+
+    asyncio.run(check())
+
+
+def test_actuation_toggle_persists_across_restart(nursery_app):
+    """/actuation must land on the store's persisted field (state.json),
+    not just a session attribute on the organism: a fresh organism on the
+    same directory sees the flag, and the module facade reports it."""
+    from replicanta.modules import OrganismFacade
+    from replicanta.organism import Organism
+
+    app = nursery_app
+
+    async def check():
+        async with app.run_test():
+            app.dispatch_command("/actuation")
+            assert app.org.entity_actuation is False
+
+    asyncio.run(check())
+    org2 = Organism(app.org.dir_path)
+    org2.load()
+    assert org2.store.entity_actuation is False
+    assert OrganismFacade(org2).entity_actuation() is False

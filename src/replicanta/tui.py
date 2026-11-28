@@ -2958,8 +2958,12 @@ class OrganismApp(App):
         finally:
             with contextlib.suppress(RuntimeError):  # app already gone in tests/shutdown
                 self.call_from_thread(self.clear_activity)
+            # Stale check must happen BEFORE release: releasing drains the
+            # queue, which starts the next generation and advances the gen —
+            # a current worker would misread itself as stale afterwards.
+            stale = self._respond_gen != gen
             self._release_respond(gen)
-        if reply is not None and org is self.org:
+        if reply is not None and org is self.org and not stale:
             # If the entity is in the middle of a doom game, show its thinking
             # in the chat log, execute any doom.command line, and refresh the
             # DOOM overlay so the user sees the result.
@@ -3160,6 +3164,11 @@ def main():
     parser.add_argument("--host", default="127.0.0.1", help=argparse.SUPPRESS)
     parser.add_argument("--port", type=int, default=8765, help="Glasshouse port")
     parser.add_argument("--no-browser", action="store_true", help="do not open a browser with --web")
+    parser.add_argument(
+        "--allow-lan",
+        action="store_true",
+        help="allow --web to bind a non-loopback address (plaintext HTTP, sniffable token)",
+    )
     args = parser.parse_args()
     root = Path(args.dir)
     nursery.migrate(root)
@@ -3188,6 +3197,7 @@ def main():
             host=args.host,
             port=args.port,
             open_browser=not args.no_browser,
+            allow_lan=args.allow_lan,
         )
         return
     app = OrganismApp(org, root, spawn)

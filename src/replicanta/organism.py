@@ -415,10 +415,15 @@ class BeliefStore:
             fire(role, text)
 
     # -- rules -------------------------------------------------------------
+    # Committed rules are rendered into the genome verbatim, so the list
+    # must not grow without bound: keep the newest MAX_RULES.
+    MAX_RULES = 200
+
     def commit_rule(self, text, depth):
         """Commit a derived rule to the genome (marks it for rewriting)."""
         with self._lock:
             self.rules.append((text, depth))
+            del self.rules[: -self.MAX_RULES]
             self.note_activity("rules_committed")
             self.dirty = True
             self.genome_dirty = True
@@ -775,7 +780,7 @@ class BeliefStore:
 # close() running on that thread. Thread idents are recycled after a thread
 # exits, so ownership is keyed by the Thread object itself, never by ident. A
 # context parked for a thread that has exited leaks silently — there is no
-# safe thread left to drop it on.
+# safe thread left to drop it on (a cross-thread drop raises "unsendable").
 _ORPHAN_CONTEXTS: dict[threading.Thread, list] = {}
 
 
@@ -1862,7 +1867,13 @@ class Organism:
                 # distilling a technique from
                 events.append({"kind": "want_reflect"})
             elif goals.is_stalled(goal, self.store.cycle, progress):
-                events.append({"kind": "goal_stalled", "text": goal["text"]})
+                # The (stalled) marker stays up while nothing improves, but
+                # the event re-fires at most once per stall window instead
+                # of on every tick.
+                last_event = goal.get("last_stalled_event_cycle")
+                if last_event is None or self.store.cycle - last_event >= goals.STALLED_CYCLES:
+                    events.append({"kind": "goal_stalled", "text": goal["text"]})
+                    goal["last_stalled_event_cycle"] = self.store.cycle
         elif self.store.cycle > 0 and self.store.cycle - self.store.last_goal_cycle >= self.GOAL_COOLDOWN:
             self.store.last_goal_cycle = self.store.cycle  # stamp: fire once
             # an intention the entity keeps stating in its own words wins the
@@ -2184,7 +2195,9 @@ class Organism:
         # Wait for all questions; this keeps _wake synchronous for tests/lifecycle.
         new_beliefs = []
         for thread_id, rule, combo in submitted:
-            future = self.thread_pool.pending.get(thread_id)
+            # Pop, don't peek: a harvested future must leave pending or the
+            # dict grows by `questions` entries every wake cycle.
+            future = self.thread_pool.pending.pop(thread_id, None)
             if future is None:
                 continue
             try:

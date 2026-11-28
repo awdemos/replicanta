@@ -110,7 +110,9 @@ def test_web_shell_and_assets_are_served(live):
         assert b".organism" not in response.read()  # CSS, not demo JSON
     with urllib.request.urlopen(live + "/app.js") as response:
         js = response.read()
-        assert b"/api/" in js
+        # the page must actually wire the endpoints it renders from
+        assert b"api('state')" in js
+        assert b"api('chat'" in js
         assert b"X-Replicanta-Token" in js
 
 
@@ -740,3 +742,76 @@ def test_load_error_appears_once_in_state_payload(live):
     assert live.app.org.store.load_error is None
     _status, _headers, state = request(live, "/api/state")
     assert "load_error" not in state
+
+
+# -- bind hardening and token delivery ----------------------------------------
+
+
+def _web_run_setup(tmp_path, monkeypatch):
+    """A throwaway organism plus a make_server stand-in whose serve_forever
+    returns immediately, so web.run() completes in-process."""
+    from replicanta import web
+
+    shutil.copy(SEED, tmp_path / "organism.scl")
+    org_dir = nursery.create(tmp_path, "default", tmp_path / "organism.scl")
+    org = Organism(org_dir)
+    org.load()
+    holder = {}
+
+    class DummyServer:
+        server_port = 0
+
+        def serve_forever(self):
+            raise KeyboardInterrupt
+
+        def server_close(self):
+            pass
+
+    def fake_make_server(app, host, port):
+        holder["app"] = app
+        server = DummyServer()
+        server.glasshouse = app
+        return server
+
+    monkeypatch.setattr(web, "make_server", fake_make_server)
+
+    class SyncTimer:
+        def __init__(self, _delay, fn):
+            self.fn = fn
+
+        def start(self):
+            self.fn()
+
+    monkeypatch.setattr(web.threading, "Timer", SyncTimer)
+    return web, org, holder
+
+
+def test_run_refuses_wildcard_bind_without_allow_lan(tmp_path, monkeypatch):
+    web, org, _holder = _web_run_setup(tmp_path, monkeypatch)
+    with pytest.raises(SystemExit, match="allow-lan"):
+        web.run(tmp_path, org, host="0.0.0.0", port=0, open_browser=False)
+
+
+def test_run_wildcard_bind_with_allow_lan_warns(tmp_path, monkeypatch, capsys):
+    web, org, holder = _web_run_setup(tmp_path, monkeypatch)
+    web.run(tmp_path, org, host="0.0.0.0", port=0, open_browser=False, allow_lan=True)
+    out = capsys.readouterr().out
+    assert "WARNING" in out
+    # --no-browser: the printed token is the only credential delivery
+    assert holder["app"].token in out
+
+
+def test_run_browser_flow_does_not_print_token(tmp_path, monkeypatch, capsys):
+    web, org, holder = _web_run_setup(tmp_path, monkeypatch)
+    monkeypatch.setattr(web.webbrowser, "open", lambda url: True)
+    web.run(tmp_path, org, host="127.0.0.1", port=0, open_browser=True)
+    out = capsys.readouterr().out
+    assert holder["app"].token not in out
+
+
+def test_run_failed_browser_prints_token(tmp_path, monkeypatch, capsys):
+    web, org, holder = _web_run_setup(tmp_path, monkeypatch)
+    monkeypatch.setattr(web.webbrowser, "open", lambda url: False)
+    web.run(tmp_path, org, host="127.0.0.1", port=0, open_browser=True)
+    out = capsys.readouterr().out
+    assert holder["app"].token in out
