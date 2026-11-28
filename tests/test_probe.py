@@ -205,7 +205,9 @@ def test_clock_naive_is_treated_as_utc(proc, sys_tree):
     snap = _probe(
         proc,
         sys_tree,
-        clock=lambda: datetime(2026, 8, 7, 14, 30),
+        # fromisoformat keeps the datetime naive without tripping DTZ001
+        # on the CI-pinned ruff (0.16.x), which flags the bare constructor
+        clock=lambda: datetime.fromisoformat("2026-08-07T14:30:00"),
     ).snapshot()
     assert snap["clock_hour"] == 14
     assert snap["clock_minute"] == 30

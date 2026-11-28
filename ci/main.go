@@ -45,7 +45,21 @@ func (m *Replicanta) pythonEnv(source *dagger.Directory) *dagger.Container {
 	return dag.Container().
 		From(pythonSlimImage).
 		WithMountedCache("/root/.cache/pip", dag.CacheVolume("pip")).
-		WithDirectory("/src", source).
+		// Runtime and host artifacts stay out of the CI container: they are
+		// most of the upload (models/ alone is ~15 GB), a host-built
+		// .deps/doom-ascii binary would resolve in the integration test yet
+		// cannot run on this image (the test is designed to skip without
+		// it), and the runtime organism dirs hold extensionless markdown
+		// that the CI-pinned ruff (0.16.x) tries to lint as Python.
+		WithDirectory("/src", source, dagger.ContainerWithDirectoryOpts{
+			Exclude: []string{
+				".git", ".venv", ".deps", "models", "wheels", "organisms",
+				".worktrees", ".container-use", ".savegame", ".pytest_cache",
+				".ruff_cache", ".desloppify", "docs", "voices", "reports", "ci",
+				"src/replicanta/organisms", "src/replicanta/current",
+				"src/replicanta/groups.json",
+			},
+		}).
 		WithWorkdir("/src").
 		WithExec([]string{"pip", "install", "--no-input", "--require-hashes",
 			"-r", "requirements-ci.txt"}).
