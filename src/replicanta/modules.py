@@ -15,6 +15,10 @@ from replicanta.fileutil import atomic_write_text
 
 logger = logging.getLogger(__name__)
 
+# Module names double as kv filenames under the organism dir, so they must
+# be plain slugs — no separators, no dots, no traversal.
+_MODULE_NAME_RE = re.compile(r"[a-zA-Z0-9_-]+")
+
 
 class ServiceRegistry:
     """Simple key/value service registry for modules.
@@ -183,8 +187,12 @@ class OrganismFacade:
         """The persisted entity-actuation toggle (default True). When false,
         entity-initiated physical/process actions (doom moves, hand moves,
         brain runs dispatched from utterance hooks) must not execute.
-        Defensive getattr: organisms without the attribute (older saves,
-        test doubles) default to enabled."""
+        The store field is the source of truth; organisms without one
+        (older saves, test doubles) fall back to the session attribute,
+        then to enabled."""
+        store = getattr(self._organism, "store", None)
+        if store is not None and hasattr(store, "entity_actuation"):
+            return bool(store.entity_actuation)
         return bool(getattr(self._organism, "entity_actuation", True))
 
 
@@ -329,8 +337,14 @@ class ModuleLoader:
             if not isinstance(manifest, dict):
                 self.warnings.append(f"{path.name}: manifest is not a table")
                 continue
-            if not manifest.get("name"):
+            name = manifest.get("name")
+            if not name:
                 self.warnings.append(f"{path.name}: manifest missing name; skipping")
+                continue
+            if not isinstance(name, str) or not _MODULE_NAME_RE.fullmatch(name):
+                # The name becomes a kv filename under the organism dir; a
+                # manifest is data, so refuse anything but a plain slug.
+                self.warnings.append(f"{path.name}: invalid name {name!r}; skipping")
                 continue
             manifest["_dir"] = path
             manifest["_init_path"] = init_path
@@ -579,6 +593,10 @@ class VisualService:
     def build(self, kind="beliefs"):
         if self.organism is None:
             raise RuntimeError("no organism")
+        if kind not in rdd.supported_kinds():
+            # Lua-callable: kind lands in output filenames, so an unknown
+            # value is a path-traversal attempt, not a chart request.
+            raise ValueError(f"unknown visualization kind {kind!r}")
         result = rdd.build_chart(kind, self.organism.store)
         artifacts = self.organism.store.dir_path / "artifacts" / "visual-state"
         artifacts.mkdir(parents=True, exist_ok=True)

@@ -55,9 +55,9 @@ For the web interface: `.venv/bin/replicanta --web`
   `/persona creative-writer`, or `/persona socratic-philosopher`.
 - **MUD** — dungeon crawl with `/mud`; type moves like `go north` or
   `take torch`.
-- **Nano-doom** — a tiny ASCII DOOM-style shooter the organism plays and
-  narrates in the DOOM tab: `/doom start [map]`, then `/doom w/a/s/d` to
-  move, `q/e` to turn, `shoot` to fire.
+- **DOOM** — real DOOM (doom-ascii) the organism plays and narrates in the
+  DOOM overlay: `/doom start [skill]` (1-5, default 1), then `/doom w/a/s/d`
+  to move and turn, `q/e` to strafe, `shoot` to fire.
 - **Self-modification** — it can propose patches to its own code; auto-apply is
   off by default (`/auto-apply on` to apply patches without approval).
 - **Lua hooks** — write `scripts/*.lua` to react to birth, cycles, learning,
@@ -275,14 +275,14 @@ container-use checkout <env-id>
 | `/swap default` | Switch organism |
 | `/organisms` | List organisms |
 | `/group start fern willow` | Group chat |
-| `/brain [status|run <task>|optimize <task>|adapt|bank]` | Run or inspect the fly-brain reservoir |
+| `/brain [status|run <task>|train <task>|optimize <task>|adapt|bank|info|last|help]` | Run or inspect the fly-brain reservoir |
 | `/git on\|off` | Sense git worktree state |
 || `/visualize [kind]` | Render a live-updating RDD chart of organism state |
 || `/help` (F1, ctrl+p) | Full command list |
 
 Kinds for `/visualize`: `beliefs`, `attributes`, `activity`, `memories`, `recent`, `mood`, `sentiment`, `stress`, or `summary`.
 
-Tabs: **chat** (F2), **mind** (F3), **memory** (F4), **inner** (F7), **cells** (F8), **visual** (shift+F8). The MUD and DOOM tabs open from their commands.
+There are no tabbed panes: chat is the main view. F3 toggles the **being** overlay (mind, memory, and cells sections, live); the MUD and DOOM overlays open from their commands; `/visualize [kind]` renders a live-updating chart in chat.
 
 ### DOOM
 
@@ -360,9 +360,9 @@ heartbeat. Each pulse advances:
 - **Fade**: sustained critical stress across consecutive transitions ends the
   organism (persisted). `/revive` restores it.
 
-The Visual tab (F8) refreshes automatically on each tick whenever the
-organism's beliefs, memories, activity counters, or cycle change, so charts
-stay current without re-running `/visualize`.
+An active `/visualize` chart refreshes automatically on each tick whenever
+the organism's beliefs, memories, activity counters, or cycle change, so
+charts stay current without re-running the command.
 
 The genome (`organism.scl`) is human-readable and evolves on disk;
 `state.json` holds runtime state.

@@ -1174,25 +1174,39 @@ def make_server(glasshouse, host="127.0.0.1", port=8765):
     return server
 
 
-def run(root, organism, spawn=None, host="127.0.0.1", port=8765, open_browser=True):
+def run(root, organism, spawn=None, host="127.0.0.1", port=8765, open_browser=True, allow_lan=False):
+    loopback = host in ("127.0.0.1", "::1", "localhost")
+    if not loopback and not allow_lan:
+        # Plaintext HTTP + bearer token on a reachable interface is a
+        # network-sniffable API; wildcard binds also disable the Host-header
+        # rebinding check. Make the user say the quiet part out loud.
+        raise SystemExit(
+            f"refusing to bind {host}: the Glasshouse API is plaintext HTTP with a "
+            "bearer token, so a non-loopback bind exposes it to the network. "
+            "Pass --allow-lan if you really mean to serve the LAN."
+        )
     app = Glasshouse(root, organism, spawn=spawn)
     server = make_server(app, host, port)
     # the organism must live between requests: sleep, dream, decay, update
     app.start_scheduler()
     url = f"http://{host}:{server.server_port}"
     print(f"Replicanta Glasshouse: {url}")
-    loopback = host in ("127.0.0.1", "::1", "localhost")
     if not loopback:
-        # Plaintext HTTP + a bearer token: anyone on the network path can
-        # sniff it. Loudly flag that before handing the token out.
         print(
             f"WARNING: serving on {host} over plaintext HTTP — the bearer "
             "token is sniffable on the network and /api/* is exposed. "
             "Prefer the default 127.0.0.1 bind."
         )
-    print(f"Authorization token: {app.token}")
     if open_browser:
-        threading.Timer(0.2, lambda: webbrowser.open(f"{url}/#token={app.token}")).start()
+        # The #token= fragment is the credential delivery; keep it out of
+        # terminal scrollback unless the browser never opened.
+        def _open():
+            if not webbrowser.open(f"{url}/#token={app.token}"):
+                print(f"Authorization token: {app.token}")
+
+        threading.Timer(0.2, _open).start()
+    else:
+        print(f"Authorization token: {app.token}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

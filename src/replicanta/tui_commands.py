@@ -396,11 +396,16 @@ def _cmd_self_talk(app, parts):
 
 
 def _cmd_actuation(app, parts):
-    """Flip the persisted entity-actuation flag. getattr-defaults to True so
-    the toggle keeps working even if the organism schema predates the flag;
-    plain assignment persists it once the schema knows the field."""
-    enabled = not getattr(app.org, "entity_actuation", True)
+    """Flip the persisted entity-actuation flag. The store field is the
+    source of truth (saved/loaded with state.json); the organism attribute
+    mirrors it for session readers. Saved immediately so the toggle
+    survives any exit path, not just the next periodic flush."""
+    store = app.org.store
+    enabled = not getattr(store, "entity_actuation", True)
+    store.entity_actuation = enabled
     app.org.entity_actuation = enabled
+    store.dirty = True
+    store.save()
     if enabled:
         app._append_log(
             "entity actuation ON — entities may move/game from their own utterances",

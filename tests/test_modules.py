@@ -364,7 +364,10 @@ def test_ctx_timer_handle_cancel_stops_every(tmp_path):
     )
     time.sleep(0.6)
     ticks = [line for line in logs if line == "tick"]
-    assert 1 <= len(ticks) <= 8  # fired for a while, then cancelled
+    assert ticks  # fired before the cancel landed
+    time.sleep(0.3)
+    # cancel(120ms) stopped it: no new ticks can arrive after the settle
+    assert [line for line in logs if line == "tick"] == ticks
     loader.registry.shutdown()
 
 
@@ -483,3 +486,29 @@ def test_registry_shutdown_is_scoped_and_idempotent(tmp_path):
     while child_b.running() and time.monotonic() < deadline:
         time.sleep(0.02)
     assert not child_b.running()
+
+
+def test_manifest_name_rejects_path_traversal(tmp_path):
+    d = tmp_path / "evil"
+    d.mkdir()
+    (d / "manifest.toml").write_text('name = "../evil"\nversion = "1.0.0"\n')
+    (d / "init.lua").write_text("function init(ctx) end\n")
+    loader = ModuleLoader(tmp_path, organism=None, modules_config={})
+    assert loader._discover() == []
+    assert any("invalid name" in w for w in loader.warnings)
+
+
+def test_visual_build_rejects_unknown_kind(tmp_path):
+    from types import SimpleNamespace
+
+    import pytest
+
+    from replicanta.modules import VisualService
+
+    store = SimpleNamespace(dir_path=tmp_path, beliefs=dict)
+    organism = SimpleNamespace(store=store)
+    svc = VisualService(organism)
+    with pytest.raises(ValueError):
+        svc.build("../escape")
+    assert not (tmp_path.parent / "escape-lineage.svg").exists()
+    assert not (tmp_path / "artifacts").exists()

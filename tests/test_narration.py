@@ -300,7 +300,7 @@ def test_ollama_generate_parses_response(monkeypatch):
     def fake_urlopen(req, timeout=None):
         return FakeResp(json.dumps({"response": "hello"}).encode())
 
-    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr(llmclient, "_urlopen", fake_urlopen)
     assert llmclient.generate("prompt", "qwen2.5:3b", 5) == "hello"
 
 
@@ -308,7 +308,7 @@ def test_ollama_generate_raises_on_connection_error(monkeypatch):
     def boom(req, timeout=None):
         raise urllib.error.URLError("connection refused")
 
-    monkeypatch.setattr("urllib.request.urlopen", boom)
+    monkeypatch.setattr(llmclient, "_urlopen", boom)
     with pytest.raises(urllib.error.URLError):
         llmclient.generate("prompt", "qwen2.5:3b", 5)
 
@@ -324,7 +324,7 @@ def test_narrate_falls_back_on_ollama_error_field(org, monkeypatch):
         def read(self):
             return json.dumps({"error": "model not found"}).encode()
 
-    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=None: FakeResp())
+    monkeypatch.setattr(llmclient, "_urlopen", lambda req, timeout=None: FakeResp())
     text = narrate(org)
     # Wake-state fallback is intentionally quiet.
     assert text == ""
@@ -580,7 +580,7 @@ def test_ollama_generate_disables_thinking(monkeypatch):
         captured["body"] = req.data
         return _Resp()
 
-    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(llmclient, "_urlopen", fake_urlopen)
     llmclient.generate("prompt", "qwen3:14b", 5)
     assert b'"think": false' in captured["body"]
 
@@ -596,7 +596,7 @@ def test_ollama_generate_strips_think_block(monkeypatch):
         def read(self):
             return json.dumps({"response": "<think>hmm</think>clean answer"}).encode()
 
-    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: _Resp())
+    monkeypatch.setattr(llmclient, "_urlopen", lambda *a, **k: _Resp())
     assert llmclient.generate("prompt", "m", 5) == "clean answer"
 
 

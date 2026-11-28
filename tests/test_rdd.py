@@ -181,3 +181,20 @@ def test_supported_kinds():
     assert "beliefs" in kinds
     assert "mood" in kinds
     assert "attributes" in kinds
+
+
+def test_lineage_raises_on_cycle():
+    import pytest
+
+    ds = rdd.Dataset.from_records([{"x": 1}])
+    ds.parent = ds  # corrupt: a dataset cannot be its own parent
+    with pytest.raises(ValueError, match="cycle"):
+        ds.lineage()
+
+
+def test_bar_chart_svg_caps_rows_and_fits():
+    records = [{"key": f"k{i}", "count": 100 - i} for i in range(60)]
+    svg = rdd.render_bar_chart_svg(records, "count", "key", title="t")
+    # rows are capped so bars stay inside the chart instead of overflowing
+    assert svg.count('rx="5"') == rdd.MAX_SVG_BAR_ROWS
+    assert f"top {rdd.MAX_SVG_BAR_ROWS} of 60" in svg

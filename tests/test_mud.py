@@ -826,3 +826,26 @@ def test_multi_actor_session_serialization_roundtrip():
     assert "organism" in restored.actors
     assert "alice" in restored.actors
     assert restored.turn_order == ["organism", "alice"]
+
+
+def test_choose_action_org_path_uses_mud_timeout(monkeypatch):
+    """The organism voice path must carry the same per-decision timeout as
+    the small-model fallback, or a wedged backend parks the game loop."""
+    captured = {}
+
+    def fake_decide(org, message, **kwargs):
+        captured.update(kwargs)
+        return "go north"
+
+    monkeypatch.setattr(mud.voice, "mud_decide", fake_decide)
+    game = MudGame()
+    choice = mud.choose_action(game, org=_org())
+    assert captured["timeout"] == mud._mud_timeout()
+    assert choice.command == "go north"
+
+
+def test_command_log_is_capped():
+    game = MudGame()
+    for _ in range(mud.COMMAND_LOG_CAP + 25):
+        game.act_event("look")
+    assert len(game.session.command_log) == mud.COMMAND_LOG_CAP

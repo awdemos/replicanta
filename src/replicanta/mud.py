@@ -41,6 +41,11 @@ def _mud_timeout():
     return int(os.environ.get("REPLICANTA_MUD_TIMEOUT", "60"))
 
 
+# Cap on the per-session command log (replayed to restore sessions; also
+# persisted with the save, so it must not grow without bound).
+COMMAND_LOG_CAP = 500
+
+
 DIR_ALIASES = {
     "n": "north",
     "s": "south",
@@ -550,6 +555,10 @@ class MudGame:
 
         self.turns += 1
         self.session.command_log.append((log_name, command.strip(), self.turns))
+        # Bounded tail: the log is replayed to restore sessions, so keep it
+        # generous, but a long-lived game must not grow it (and its save)
+        # forever.
+        del self.session.command_log[:-COMMAND_LOG_CAP]
         self._record_room(actor.room)
 
         words = [w for w in command.strip().lower().split() if w not in _FILLER]
@@ -852,9 +861,15 @@ def choose_action(game, hint=None, rng=None, org=None, actor_name=None, temperat
     actor_name = actor_name or game.current_actor_name()
     if org is not None:
         # Let the entity itself choose: full organism snapshot
-        # (beliefs, mood, goals, memory) plus the game situation.
+        # (beliefs, mood, goals, memory) plus the game situation. The
+        # per-decision timeout keeps a wedged backend from parking the
+        # game loop — same ceiling as the small-model fallback below.
         def generate(_prompt):
-            return voice.mud_decide(org, situation_text(game, actor_name=actor_name, hint=hint))
+            return voice.mud_decide(
+                org,
+                situation_text(game, actor_name=actor_name, hint=hint),
+                timeout=_mud_timeout(),
+            )
     else:
         # Fallback small-model path when no organism is available.
         def generate(prompt):

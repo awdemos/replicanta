@@ -62,7 +62,8 @@ class _Resp:
 
 def _tags(monkeypatch, names):
     monkeypatch.setattr(
-        "urllib.request.urlopen",
+        llmclient,
+        "_urlopen",
         lambda req, timeout=None: _Resp({"models": [{"name": n} for n in names]}),
     )
 
@@ -71,7 +72,7 @@ def test_probe_offline_when_unreachable(monkeypatch):
     def boom(req, timeout=None):
         raise urllib.error.URLError("connection refused")
 
-    monkeypatch.setattr("urllib.request.urlopen", boom)
+    monkeypatch.setattr(llmclient, "_urlopen", boom)
     assert probe_voice() is False
     assert voice_online() is False
     assert voice_status() == "offline"

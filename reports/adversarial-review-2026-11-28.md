@@ -124,3 +124,73 @@ Verification run before reporting:
 - test_speech.py / test_organism.py failures are missing-extra (piper), not real defects; not reproduced in a full voice-enabled env.
 
 Not checked: Windows builds (out of scope); full web UI interaction in a live browser; Dagger CI full pipeline (only ruff/pytest run locally).
+
+---
+
+## Fix-forward disposition (2026-11-28, same day)
+
+Every finding above was addressed in one fix-forward pass (TDD: failing
+test first for each behavior change). Disposition by finding number:
+
+**Fixed — HIGH:** 1 (manifest name slug-validated at `_discover`, modules.py),
+2 (`VisualService.build` whitelists `rdd.supported_kinds()`), 9 (`_wake`
+pops futures from `ThreadPool.pending`), 10 (reply delivery re-checks
+`_respond_gen` before speaking; staleness captured before release so a
+queue drain can't mislabel the current worker), 28/29/30 (readme tabs,
+/doom, /brain rewritten to match the code and tests).
+
+**Fixed — MEDIUM security:** 3 (HttpBridge resolves hosts and refuses
+link-local/multicast/unspecified, redirect targets re-validated; loopback
+and LAN stay allowed — local bridges are a feature), 4 (spawn requires an
+explicit path; no PATH lookups), 5 (non-loopback `--web` bind refused
+without `--allow-lan`), 6 (llmclient resolves hostnames against the same
+blocked ranges, unresolvable hosts still fall through to the transport
+error path; all LLM traffic goes through a no-redirect opener), 7 (token
+no longer printed when the browser flow delivers it via #token=; printed
+only for --no-browser or when the browser fails to open).
+8 accepted as documented heuristic (LOW in practice).
+
+**Fixed — MEDIUM correctness:** 11 (organism mud path threads
+`_mud_timeout()` through `voice.mud_decide`), 12 (`command_log` capped at
+500), 13 (`ThreadPool.submit` rejects duplicate pending ids), 14
+(`lineage()` iterative with cycle detection), 15 (rules capped at
+MAX_RULES=200, FIFO), 17 (`goal_stalled` event rate-limited to once per
+stall window; the (stalled) marker still persists), 18 (`/actuation`
+writes the store field — the persisted source of truth — and saves
+immediately; the facade reads the store first).
+
+**Refuted with evidence (no change):**
+- 16 (_ORPHAN_CONTEXTS reaper): the suggested fix is unsafe — dropping a
+  Scallop context off its owning thread raises "Context is unsendable"
+  (proven by test_mind_rebuild_on_another_thread_reparents_context, which
+  caught the attempted reaper). The parked-for-dead-thread leak is
+  load-bearing; comment updated to say so explicitly.
+- 19 (_swap_to ordering): the premise is wrong — the code already
+  persists (flush force), seats the new organism, then closes the old one
+  (tui.py:1206-1214); in-flight pool workers are compute-only and their
+  deliveries are org-identity-guarded.
+- 20-23, 26-27 (LOW notes): acknowledged, no action needed.
+- 24 fixed (SVG bar chart caps at MAX_SVG_BAR_ROWS=24 and derives
+  bar/gap from available height so rows always fit), 25 fixed
+  (_target_count reads the first number).
+
+**Tests:** 33 tightened (deterministic cancel check), 34 tightened
+(concrete endpoint assertions), 35 left as-is on re-read (the assertions
+are the right contract for a dynamic default kind). 22 new regression
+tests added across the fixes.
+
+**Docs:** 31/32 fixed (AGENTS.md separates persona vs capability modules,
+accurate scripts/ description; ctx API notes document the new spawn/http
+constraints).
+
+**Verification:** `pytest tests -q` → 1401 passed, 0 failed (the two
+pre-existing piper-extra failures from the review baseline were also fixed:
+both tests claimed piper was patched out but patched the wrong seam —
+test_speak_adds_preroll_silence now stubs piper.config, and
+test_tui_voice_toggles_speech patches speech.ready).
+`ruff check --ignore I001,UP017 .` → clean (one pre-existing RUF100 in
+test_probe.py also removed). `ruff format --check .` → clean. Dagger CI
+could not run in this environment (the engine does not start on rootless
+podman; the system docker daemon is inactive), so the exact CI commands
+(`ruff check --ignore I001,UP017 .`, `pytest tests -q`) were run locally
+on the same Python 3.14 + pinned deps instead.
