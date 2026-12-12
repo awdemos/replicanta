@@ -992,12 +992,13 @@ def validate_scenario(data: dict[str, Any]) -> Scenario:
                 raise ValueError(f"exit {direction} from {room_id} to unknown {target}")
 
     if win_condition.get("item") is not None:
-        item = win_condition["item"]
+        item = win_condition.get("item")
         if not any(item in room.items for room in rooms.values()):
             raise ValueError(f"win item {item!r} not found in any room")
     elif win_condition.get("room") is not None:
-        if win_condition["room"] not in rooms:
-            raise ValueError(f"win room {win_condition['room']!r} not found")
+        room_win = win_condition.get("room")
+        if room_win not in rooms:
+            raise ValueError(f"win room {room_win!r} not found")
     else:
         raise ValueError("win_condition must contain 'item' or 'room'")
 

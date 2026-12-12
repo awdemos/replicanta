@@ -430,7 +430,7 @@ def _generate_llama_cpp(prompt, model, timeout, temperature):
         text = _strip_special(_strip_think(message.get("content") or ""))
         if text or stats["gen_tokens"] < MAX_TOKENS - 1 or attempt == 1:
             return text, stats
-        logger.debug("llama_cpp reply empty at token cap; retrying once")
+        logger.debug("llama_cpp reply empty at generation cap; retrying once")
 
 
 @telemetry.span("llm.generate")
