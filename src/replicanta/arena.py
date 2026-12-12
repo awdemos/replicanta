@@ -228,16 +228,13 @@ class ThoughtArena:
         # the whole organism treats chaos as stress-nudged
         # (organism.chaos_effective()); the arena should too, so surprise
         # rises as the organism gets stressed, not just on the raw knob
-        effective = getattr(org, "chaos_effective", lambda: snapshot["chaos"])()
+        effective = getattr(org, "chaos_effective", lambda: snapshot.get("chaos", 0.0))()
         surprise = 0.0 if structured else self._surprise_for(effective)
-        # temperature=0 in the snapshot means deterministic probe mode
-        # (tests); anything else jitters per round. Caller-provided
-        # temperature overrides the jitter (used for deterministic
-        # tool-like generation such as doom commands).
+        # Caller-provided temperature overrides the jitter (used for
+        # deterministic tool-like generation such as doom commands);
+        # otherwise each round jitters.
         if temperature is not None:
             temperature = float(temperature)
-        elif snapshot.get("temperature") == 0:
-            temperature = 0.0
         # voice known-offline: skip the debate entirely so replies stay
         # instant instead of paying an ollama timeout on every utterance
         voice_online = llmclient.voice_online() is not False

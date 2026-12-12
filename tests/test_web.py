@@ -794,11 +794,13 @@ def test_run_refuses_wildcard_bind_without_allow_lan(tmp_path, monkeypatch):
 
 def test_run_wildcard_bind_with_allow_lan_warns(tmp_path, monkeypatch, capsys):
     web, org, holder = _web_run_setup(tmp_path, monkeypatch)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
     web.run(tmp_path, org, host="0.0.0.0", port=0, open_browser=False, allow_lan=True)
     out = capsys.readouterr().out
     assert "WARNING" in out
-    # --no-browser: the printed token is the only credential delivery
-    assert holder["app"].token in out
+    # --no-browser: the token goes to a 0600 file, never to stdout
+    assert holder["app"].token not in out
+    assert "glasshouse-session" in out
 
 
 def test_run_browser_flow_does_not_print_token(tmp_path, monkeypatch, capsys):
@@ -811,7 +813,12 @@ def test_run_browser_flow_does_not_print_token(tmp_path, monkeypatch, capsys):
 
 def test_run_failed_browser_prints_token(tmp_path, monkeypatch, capsys):
     web, org, holder = _web_run_setup(tmp_path, monkeypatch)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(web.webbrowser, "open", lambda url: False)
     web.run(tmp_path, org, host="127.0.0.1", port=0, open_browser=True)
     out = capsys.readouterr().out
-    assert holder["app"].token in out
+    # Fallback delivery writes the token to a 0600 file and prints its path.
+    assert holder["app"].token not in out
+    assert "glasshouse-session" in out
+    # run() cleans the credential file up on shutdown
+    assert not (tmp_path / ".replicanta" / "glasshouse-session").exists()

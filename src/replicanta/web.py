@@ -1174,6 +1174,28 @@ def make_server(glasshouse, host="127.0.0.1", port=8765):
     return server
 
 
+def _deliver_token(token):
+    """Write the bearer token to a 0600 file and print only its path.
+
+    Keeps the credential out of terminal scrollback and log captures.
+    The file is removed again on shutdown (see run()).
+    """
+    path = Path.home() / ".replicanta" / "glasshouse-session"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(token)
+    path.chmod(0o600)
+    print(f"Session credential written to {path} (mode 0600)")
+
+
+def _clear_token():
+    """Remove the bearer-token file written by _deliver_token, if present."""
+    path = Path.home() / ".replicanta" / "glasshouse-session"
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 def run(root, organism, spawn=None, host="127.0.0.1", port=8765, open_browser=True, allow_lan=False):
     loopback = host in ("127.0.0.1", "::1", "localhost")
     if not loopback and not allow_lan:
@@ -1202,11 +1224,11 @@ def run(root, organism, spawn=None, host="127.0.0.1", port=8765, open_browser=Tr
         # terminal scrollback unless the browser never opened.
         def _open():
             if not webbrowser.open(f"{url}/#token={app.token}"):
-                print(f"Authorization token: {app.token}")
+                _deliver_token(app.token)
 
         threading.Timer(0.2, _open).start()
     else:
-        print(f"Authorization token: {app.token}")
+        _deliver_token(app.token)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -1215,3 +1237,4 @@ def run(root, organism, spawn=None, host="127.0.0.1", port=8765, open_browser=Tr
         app.stop_scheduler()
         server.glasshouse.org.flush(force=True)
         server.server_close()
+        _clear_token()
