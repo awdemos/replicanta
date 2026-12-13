@@ -665,6 +665,7 @@ def test_dream_discarded_heads_stay_reserved(tmp_path):
     engine = _make_dreamer(tmp_path)
     engine.rng = random.Random(42)
     first = engine.dream(count=3)
+    assert len(first) == 3
     engine.promote([])  # nothing promoted; heads q1..q3 were still reserved
     assert engine.store.rule_counter == 3
     second = engine.dream(count=1)
