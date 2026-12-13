@@ -44,3 +44,6 @@ ignore = ["C901", "E501", "SIM108"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "soak: long headless nursery soak runs (opt-in via REPLICANTA_SOAK=1; kept out of default CI)",
+]
