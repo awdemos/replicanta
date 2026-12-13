@@ -221,6 +221,21 @@ def record_recall(snapshot, store=None):
             memory_module.MemoryScorer.mark_recalled(mem)
 
 
+def record_skill_use(snapshot, org):
+    """Bookkeeping pass at reply-delivery time: every relevant skill quoted
+    into the delivered reply counts as one retrieval (neutral outcome), so
+    everyday narration moves ``uses`` and archive_ineffective's gate can
+    fire for skills debates never touch. record_use used to run only from
+    arena debates with a verdict, leaving everyday skills unscored forever
+    (audit L3). The arena calls this on fallback deliveries; scored debates
+    record their own outcome instead."""
+    skill_store = getattr(org, "skills", None)
+    if skill_store is None:
+        return
+    for skill in snapshot.get("relevant_skills", ()):
+        skill_store.record_use(skill.name, cycle=org.store.cycle)
+
+
 def _last_self_exchange(chat_log):
     """The most recent self-talk (question, answer) pair from the chat log,
     or None. Feeds continuity: the next self-question follows from it, so
