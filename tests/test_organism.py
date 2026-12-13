@@ -637,6 +637,40 @@ def test_dream_validates_and_promotes(tmp_path):
     assert len(promoted) >= 1
 
 
+def test_dream_heads_are_unique_and_reserved(tmp_path):
+    """Audit C7 regression: every dream of one sleep gets its own head and
+    the batch reserves them, so promoting two dreams cannot commit two rules
+    under one head, and the next sleep cannot reuse a committed head."""
+    engine = _make_dreamer(tmp_path)
+    engine.rng = random.Random(42)
+    first = engine.dream(count=3)
+    heads = [d["head"] for d in first]
+    assert len(set(heads)) == 3, heads
+    assert engine.store.rule_counter == 3
+    promoted = engine.promote(first)
+    assert len(promoted) >= 1
+    # promotion no longer bumps the counter — dream() already reserved it
+    assert engine.store.rule_counter == 3
+    second = engine.dream(count=2)
+    assert len({d["head"] for d in second} - set(heads)) == 2
+    # committed rules carry distinct heads
+    committed_heads = [r[0].split("(")[0] for r in engine.store.rules]
+    assert len(set(committed_heads)) == len(committed_heads)
+
+
+def test_dream_discarded_heads_stay_reserved(tmp_path):
+    """Unsupported dreams are discarded but their heads are not handed back:
+    the next batch starts after them, so no future rule can reuse a head an
+    earlier (even discarded) dream query touched."""
+    engine = _make_dreamer(tmp_path)
+    engine.rng = random.Random(42)
+    first = engine.dream(count=3)
+    engine.promote([])  # nothing promoted; heads q1..q3 were still reserved
+    assert engine.store.rule_counter == 3
+    second = engine.dream(count=1)
+    assert second[0]["head"] == "q4"
+
+
 def test_dream_discards_unsupported(tmp_path):
     engine = _make_dreamer(tmp_path)
     unsupported = [
