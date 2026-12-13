@@ -14,6 +14,7 @@ import threading
 import time
 import tomllib
 from datetime import UTC, datetime
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import ClassVar
 
@@ -3213,13 +3214,15 @@ def main():
     telemetry.init_telemetry()
     # Send warnings and errors to a rotating log so we can diagnose TUI
     # behavior (especially background workers) without cluttering the terminal.
+    # A REAL rotating log (the comment always claimed one): 5MB x 3 backups
+    # keeps a long-lived host bounded (audit U3).
     log_path = Path.home() / ".local" / "share" / "replicanta" / "replicanta.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    logging.basicConfig(
-        filename=str(log_path),
-        level=logging.WARNING,
-        format="%(asctime)s %(name)s %(levelname)s %(message)s",
-    )
+    _log_handler = RotatingFileHandler(log_path, maxBytes=5 * 1024 * 1024, backupCount=3)
+    _log_handler.setFormatter(logging.Formatter("%(asctime)s %(name)s %(levelname)s %(message)s"))
+    _root_logger = logging.getLogger()
+    _root_logger.addHandler(_log_handler)
+    _root_logger.setLevel(logging.WARNING)
 
     parser = argparse.ArgumentParser(description="Replicanta TUI")
     # The nursery root defaults to the user's data directory (XDG), NOT the
