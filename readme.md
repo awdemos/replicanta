@@ -175,7 +175,10 @@ Web interface (Glasshouse):
 ```
 
 Glasshouse binds to `127.0.0.1:8765` and opens the browser. Use `--port` to
-choose another port or `--no-browser` for headless use.
+choose another port or `--no-browser` for headless use. The settings panel
+toggles chaos, self-mod auto-apply, entity actuation, voice, self-talk and
+git sensing; the session token is written 0600 to
+`~/.replicanta/glasshouse-session` and cleaned up on exit (including SIGTERM).
 
 ### 6. Run in Container Use (sandboxed agents)
 
@@ -274,6 +277,8 @@ container-use checkout <env-id>
 | `/new fern` | Create an organism |
 | `/swap default` | Switch organism |
 | `/organisms` | List organisms |
+| `/compare` | Rank nursery organisms by persisted fitness (see `docs/LEARNING_LOOP.md`) |
+| `/breed <a> <b> [child]` | Opt-in crossover of two organisms' beliefs; nothing breeds autonomously |
 | `/group start fern willow` | Group chat |
 | `/brain [status|run <task>|train <task>|optimize <task>|adapt|bank|info|last|help]` | Run or inspect the fly-brain reservoir |
 | `/git on\|off` | Sense git worktree state |
@@ -283,6 +288,46 @@ container-use checkout <env-id>
 Kinds for `/visualize`: `beliefs`, `attributes`, `activity`, `memories`, `recent`, `mood`, `sentiment`, `stress`, or `summary`.
 
 There are no tabbed panes: chat is the main view. F3 toggles the **being** overlay (mind, memory, and cells sections, live); the MUD and DOOM overlays open from their commands; `/visualize [kind]` renders a live-updating chart in chat.
+
+### Keyboard
+
+| Key | Action |
+|-----|--------|
+| F1 | help |
+| F2 | sleep/wake toggle |
+| F3 | being overlay |
+| F4 | soothe (relieve stress) |
+| F5 | push-to-talk (`/listen`) |
+| F6 | look through the camera (`/look`) |
+| F7 | stats report |
+| F8 | entity actuation on/off (persistent top-bar chip) |
+| F9 | module manager |
+| F10 | quit (asks for confirmation) |
+| ctrl+p | command palette |
+| ctrl+o | organism picker (keyboard swap) |
+| ctrl+g | `/compare` nursery ranking |
+| ctrl+s / ctrl+t | save now / think now |
+| ctrl+m | toggle terminal mouse capture |
+
+Every key is a fallback, not a requirement: the command palette (ctrl+p)
+reaches all 40-odd slash commands from the keyboard.
+
+### Where things live
+
+The nursery root defaults to `$XDG_DATA_HOME/replicanta` (falling back to
+`~/.local/share/replicanta`) — never the installed package directory. Point
+`--dir` somewhere else to use a repo checkout or a scratch nursery; a fresh
+root is bootstrapped from the shipped template genome on first run. Inside a
+nursery root:
+
+- `organism.scl` — read-only seed template for new organisms
+- `organisms/<name>/` — per-organism state: `state.json`, `organism.scl`
+  (the evolved genome), `kv/`, and `artifacts/` (`metrics.jsonl`, `diary.md`,
+  `skills/`, `extensions.json`)
+- `groups.json` — sidebar group metadata
+- `scripts/` — Lua hook scripts
+- `~/.local/share/replicanta/replicanta.log` — rotating WARNING+ log (5 MB × 3)
+- `~/.replicanta/glasshouse-session` — web session token (0600, removed on clean exit and on SIGTERM)
 
 ### DOOM
 
@@ -331,12 +376,23 @@ rules, then return to the awake state.
   smoothed each tick. Extreme stress with dominant irrationality triggers
   `insane` mode with hysteresis.
 - **Memory**: cycle-stamped episodes are persisted and injected into prompts.
+  Eviction is importance-aware (score first, age as tie-break), and recall
+  reinforcement persists across restarts with a mild per-cycle decay so
+  early favorites cannot entrench.
 - **Goals**: after enough awake cycles without direction, the organism forms a
   goal and pursues it.
 - **Artifacts**: every ten wake cycles a diary entry is appended to
   `artifacts/diary.md`.
 - **Skills**: every thirty wake cycles and on goal completion, reflection may
-  distill a technique into `artifacts/skills/<name>.md`.
+  distill a technique into `artifacts/skills/<name>.md`. Skills are counted
+  whenever they are actually quoted into a delivered reply — debate or
+  fallback — so everyday use feeds the effectiveness score, not just debates.
+- **Metrics**: every wake cycle appends one compact JSON record to
+  `artifacts/metrics.jsonl` (score, belief/rule counts, goals done, skill
+  use, stress/fatigue, lineage). `/compare` (ctrl+g) ranks the whole nursery
+  by a documented fitness over that history; `/breed` is an explicit,
+  opt-in crossover — nothing breeds or selects on its own. See
+  `docs/LEARNING_LOOP.md`.
 - **Voice**: every utterance passes through `ThoughtArena` (two proposers, one
   critic, two voters). If the LLM backend is unreachable, a deterministic
   fallback speaks instead.
@@ -402,7 +458,12 @@ thin bridge. See `AGENTS.md` rule 5.
 ```
 
 `Organism.tick(dt)` is pure and event-driven, so behavior is testable without
-a terminal.
+a terminal. A longer headless nursery soak (many cycles, two organisms) is
+gated behind a marker and an env var so default runs stay fast:
+
+```bash
+REPLICANTA_SOAK=1 .venv/bin/pytest tests/test_soak.py -q
+```
 
 ## CI (Dagger)
 
