@@ -110,6 +110,19 @@ def test_f_keys_bound_for_keyboard_play_and_f3_opens_being(headless_app):
     assert "ctrl+b" in keys
 
 
+def test_ctrl_g_bound_to_compare_without_stealing_other_keys(headless_app):
+    """The measurement layer's keyboard entry point: ctrl+g runs /compare,
+    and the deep-improve F-key/ctrl+o layer stays untouched."""
+    app = headless_app
+    keys = app._bindings.key_to_bindings
+    assert [b.action for b in keys.get("ctrl+g", [])] == ["compare"]
+    assert [b.action for b in keys.get("f2", [])] == ["sleep_wake"]
+    assert [b.action for b in keys.get("f4", [])] == ["soothe"]
+    assert [b.action for b in keys.get("f7", [])] == ["stats"]
+    assert [b.action for b in keys.get("f8", [])] == ["toggle_actuation"]
+    assert "ctrl+o" in keys
+
+
 def test_f2_toggles_sleep_and_wake(headless_app):
     app = headless_app
 
@@ -636,8 +649,11 @@ def test_tab_completion_cycles_all_matches(headless_app):
             await pilot.press("tab")
             await pilot.pause()
             third = inp.value
-            assert {first, second} == {"/chaos", "/camera"}, (first, second)
-            assert third == first, (first, second, third)
+            await pilot.press("tab")
+            await pilot.pause()
+            fourth = inp.value
+            assert {first, second, third} == {"/chaos", "/camera", "/compare"}, (first, second, third)
+            assert fourth == first, (first, fourth)
 
     asyncio.run(check())
 
