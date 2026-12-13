@@ -1272,19 +1272,29 @@ class DreamEngine:
         return sorted({(a, v) for (_o, a, v) in self.store.beliefs()})
 
     def dream(self, count=3):
-        """Generate ``count`` candidate dream rules from random belief pairs."""
+        """Generate ``count`` candidate dream rules from random belief pairs.
+
+        Each dream gets its own rule head (``q{counter+1+i}``, audit C7) and
+        the heads are reserved here: previously every dream of a sleep shared
+        ``q{counter+1}``, so promoting two or more committed rules under one
+        head and the next sleep's heads could collide with already-committed
+        ones. Reserving in dream() (instead of promoting in promote()) also
+        keeps discarded dreams from handing their heads to the next batch.
+        """
         pairs = self._attr_val_pairs()
         if len(pairs) < 2:
             return []
         dreams = []
-        for _ in range(count):
+        base = self.store.rule_counter
+        for i in range(count):
             a, b = self.rng.sample(pairs, 2)
             attr_a, val_a = a
             attr_b, val_b = b
             combo = f"{val_a}_{val_b}"
-            head = f"q{self.store.rule_counter + 1}"
+            head = f"q{base + 1 + i}"
             rule = f'{head}(x) = {BEL}(x, "{attr_a}", "{val_a}"), {BEL}(x, "{attr_b}", "{val_b}")'
             dreams.append({"rule": rule, "combo": combo, "head": head})
+        self.store.rule_counter = base + len(dreams)
         return dreams
 
     def _count_discard(self, stress_bump=None):
@@ -1313,7 +1323,7 @@ class DreamEngine:
             self.store.note_activity("dreams_promoted")
             with self.store._lock:
                 self.store.activity["discarded_streak"] = 0
-            self.store.rule_counter += 1
+            # heads were reserved by dream(); no counter bump here (audit C7)
             self.store.commit_rule(dream["rule"], 1)
             self.store.remember("dream", f"dreamt of {dream['combo']} and it was real")
             for tag, (obj,) in derived:
@@ -2259,8 +2269,11 @@ class Organism:
         submitted = []
         for _ in range(questions):
             a, b = rng.sample(pairs, 2)
+            # 1-based heads (audit C7): pass counter+1 so the first threaded
+            # question takes q{counter+1}, never reusing a head that
+            # SelfQuestioner.ask or DreamEngine.dream already reserved.
             thread, rule, head = make_self_question_thread(
-                a[0], a[1], b[0], b[1], self.store.rule_counter, self.store.cycle
+                a[0], a[1], b[0], b[1], self.store.rule_counter + 1, self.store.cycle
             )
             self.store.rule_counter += 1
             self.store.queue_thread(thread)
