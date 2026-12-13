@@ -209,6 +209,7 @@ class Glasshouse:
                     "insane": bool(store.insane),
                     "chaos": round(store.chaos, 3),
                     "auto_apply": bool(store.auto_apply_patches),
+                    "entity_actuation": bool(getattr(store, "entity_actuation", True)),
                 },
                 "metrics": {
                     "beliefs": metrics.belief_count,
@@ -400,6 +401,14 @@ class Glasshouse:
                 self.org.store.dirty = True
             if "auto_apply" in data:
                 self.org.store.auto_apply_patches = bool(data["auto_apply"])
+                self.org.store.dirty = True
+            if "entity_actuation" in data:
+                # Web mirror of /actuation (TUI F8): the store field is the
+                # persisted source of truth; the organism attribute mirrors
+                # it for session readers. The flush() below persists it.
+                enabled = bool(data["entity_actuation"])
+                self.org.store.entity_actuation = enabled
+                self.org.entity_actuation = enabled
                 self.org.store.dirty = True
             if "focus" in data:
                 focus = str(data["focus"]).strip()
