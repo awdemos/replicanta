@@ -321,6 +321,44 @@ class OrganismMenuScreen(ModalScreen):
         self.dismiss(None if action == "cancel" else (action, self._name))
 
 
+class OrgPickerScreen(ModalScreen):
+    """Keyboard nursery picker (ctrl+o): every organism as an option list —
+    arrows to move, Enter to swap, escape to close. The keyboard-native
+    equivalent of clicking a sidebar row (the sidebar itself is
+    click/drag only). Dismisses with the chosen name, or None on escape;
+    the awake organism is listed but disabled (swapping to itself is a
+    no-op, same rule as the sidebar and the right-click menu)."""
+
+    BINDINGS: ClassVar[list[Binding]] = [Binding("escape", "dismiss", "close")]
+
+    CSS = """
+    OrgPickerScreen { align: center middle; }
+    #org-picker { width: 46; max-height: 16; border: round $primary; background: $surface; }
+    """
+
+    def __init__(self, names, current):
+        super().__init__()
+        self._names = names
+        self._current = current
+
+    def compose(self) -> ComposeResult:
+        options = [
+            Option(
+                f"{name} (awake)" if name == self._current else name,
+                id=name,
+                disabled=name == self._current,
+            )
+            for name in self._names
+        ]
+        yield OptionList(*options, id="org-picker")
+
+    def on_mount(self):
+        self.query_one(OptionList).focus()
+
+    def on_option_list_option_selected(self, event):
+        self.dismiss(event.option.id)
+
+
 class NamePromptScreen(ModalScreen):
     """Generic one-line name prompt (groups, renames). Dismisses with the
     typed name (stripped) or None on escape."""
@@ -857,13 +895,18 @@ class OrganismApp(App):
     BINDINGS: ClassVar[list[Binding]] = [
         Binding("ctrl+p", "command_palette", "command palette"),
         Binding("f1", "help", "help"),
+        Binding("f2", "sleep_wake", "sleep/wake"),
         Binding("f3", "being", "being"),
+        Binding("f4", "soothe", "soothe"),
         Binding("ctrl+s", "save_now", "save"),
         Binding("ctrl+t", "think_now", "think"),
         Binding("f5", "talk", "talk (push-to-talk)"),
         Binding("f6", "look", "look through the camera"),
+        Binding("f7", "stats", "stats"),
+        Binding("f8", "toggle_actuation", "actuation on/off"),
         Binding("f9", "modules", "modules"),
         Binding("ctrl+b", "toggle_sidebar", show=False),
+        Binding("ctrl+o", "org_picker", "organism picker"),
         Binding("ctrl+q", "quit", "quit"),
         Binding("f10", "confirm_quit", "quit"),
         Binding("ctrl+c", "quit", "quit"),
@@ -875,7 +918,7 @@ class OrganismApp(App):
     #topbar { height: 1; background: $surface; color: $text; }
     #topbar-left { width: 50; padding: 0 1; }
     #topbar-center { width: 1fr; border-left: solid $primary; padding: 0 1; }
-    #topbar-right { width: 32; border-left: solid $primary; padding: 0 1; }
+    #topbar-right { width: 40; border-left: solid $primary; padding: 0 1; }
     #main { height: 1fr; }
     #sidebar { width: 24; background: $surface; color: $text;
                border-right: solid $primary; }
@@ -1235,6 +1278,40 @@ class OrganismApp(App):
         """F3: full-screen mind/memory/inner/cells dashboard overlay."""
         self.push_screen(BeingScreen(self.org))
 
+    def action_sleep_wake(self):
+        """F2: flip wake/sleep — the /sleep and /wake commands as one key
+        (keyboard-native lifecycle control)."""
+        target = "sleep" if self.org.lifecycle.state == "wake" else "wake"
+        tui_commands.COMMAND_HANDLERS[f"/{target}"](self, [f"/{target}"])
+
+    def action_soothe(self):
+        """F4: the /soothe command (relieve stress) as one key."""
+        tui_commands.COMMAND_HANDLERS["/soothe"](self, ["/soothe"])
+
+    def action_stats(self):
+        """F7: the /stats growth-metrics report as one key."""
+        tui_commands.COMMAND_HANDLERS["/stats"](self, ["/stats"])
+
+    def action_toggle_actuation(self):
+        """F8: the /actuation kill switch one keystroke away (safety
+        controls should not be typing mid-chaos); the top-bar chip mirrors
+        the persisted flag either way."""
+        tui_commands.COMMAND_HANDLERS["/actuation"](self, ["/actuation"])
+        self.refresh_top_bar()
+
+    def action_org_picker(self):
+        """ctrl+o: keyboard nursery picker — arrows + Enter swap organisms
+        without the mouse (the sidebar rows are click/drag only)."""
+
+        def on_choice(name):
+            if name:
+                self._swap_to_sidebar(name)
+
+        self.push_screen(
+            OrgPickerScreen(nursery.list_organisms(self.root), self.org.dir_path.name),
+            on_choice,
+        )
+
     def action_toggle_sidebar(self):
         """ctrl+b: show/hide the nursery sidebar (auto-hidden on narrow
         terminals at mount)."""
@@ -1501,6 +1578,12 @@ class OrganismApp(App):
             ("voice ", "dim"),
             (voice_state, voice_style),
         )
+        # Entity-actuation kill-switch chip (F8 / /actuation): a safety
+        # control must be visible at a glance, not buried in a command.
+        act_on = bool(getattr(s, "entity_actuation", True))
+        right.append("   ")
+        right.append("act ", style="dim")
+        right.append("ON" if act_on else "OFF", style="bold green" if act_on else "reverse red")
         if recording:
             right.append("   ")
             right.append(f"mic {self._recording_elapsed()}", style="reverse green")
@@ -1519,7 +1602,7 @@ class OrganismApp(App):
         text = (
             f"◆ REPLICANTA │ {self._org_name()}{badges} · {word} · {mood} · "
             f"a/c/i {s.arousal:.2f}/{s.coherence:.2f}/{s.incoherence:.2f} · "
-            f"voice {voice_state}{mic}{' spk' if spoken else ''} · {clock}"
+            f"voice {voice_state}{mic}{' spk' if spoken else ''} · actuation {'on' if act_on else 'off'} · {clock}"
         )
         self._topbar_text = text
         if text == self._rendered_topbar_text:

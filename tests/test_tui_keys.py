@@ -90,17 +90,116 @@ def test_f3_then_tab_then_typing_lands(headless_app):
     asyncio.run(check())
 
 
-def test_removed_f_keys_are_unbound_and_f3_opens_being(headless_app):
-    """The tabbed panes are gone: F2/F4/F7/F8/shift+F8 must not be bound,
-    and F3 must drive the being overlay action."""
+def test_f_keys_bound_for_keyboard_play_and_f3_opens_being(headless_app):
+    """The game-like control layer: F2 sleep/wake, F4 soothe, F7 stats,
+    F8 actuation toggle (plus ctrl+o organism picker) must be bound, and
+    F3 must still drive the being overlay."""
 
     app = headless_app
     keys = app._bindings.key_to_bindings
-    for gone in ("f2", "f4", "f7", "f8", "shift+f8"):
-        assert gone not in keys, f"{gone} still bound"
-    f3_actions = [b.action for b in keys.get("f3", [])]
-    assert f3_actions == ["being"], f3_actions
+
+    def actions_for(key):
+        return [b.action for b in keys.get(key, [])]
+
+    assert actions_for("f2") == ["sleep_wake"], actions_for("f2")
+    assert actions_for("f4") == ["soothe"], actions_for("f4")
+    assert actions_for("f7") == ["stats"], actions_for("f7")
+    assert actions_for("f8") == ["toggle_actuation"], actions_for("f8")
+    assert actions_for("f3") == ["being"], actions_for("f3")
+    assert "ctrl+o" in keys
     assert "ctrl+b" in keys
+
+
+def test_f2_toggles_sleep_and_wake(headless_app):
+    app = headless_app
+
+    async def check():
+        async with app.run_test() as pilot:
+            assert app.org.lifecycle.state == "wake"
+            await pilot.press("f2")
+            await pilot.pause()
+            assert app.org.lifecycle.state == "sleep"
+            await pilot.press("f2")
+            await pilot.pause()
+            assert app.org.lifecycle.state == "wake"
+
+    asyncio.run(check())
+
+
+def _log_lines(app):
+    """Rendered transcript lines (RichLog defers widget rendering; the
+    layout tests read .lines for the same reason)."""
+    return [str(line.text) for line in app.query_one("#dreams", RichLog).lines]
+
+
+def test_f4_soothe_reports_in_log(headless_app):
+    app = headless_app
+
+    async def check():
+        async with app.run_test() as pilot:
+            await pilot.press("f4")
+            await pilot.pause()
+            text = "\n".join(_log_lines(app))
+            assert "soothe" in text or "at ease" in text
+
+    asyncio.run(check())
+
+
+def test_f7_stats_appends_report(headless_app):
+    app = headless_app
+
+    async def check():
+        async with app.run_test() as pilot:
+            before = len(_log_lines(app))
+            await pilot.press("f7")
+            await pilot.pause()
+            assert len(_log_lines(app)) > before
+
+    asyncio.run(check())
+
+
+def test_f8_toggles_actuation_and_topbar_chip(headless_app):
+    app = headless_app
+
+    async def check():
+        async with app.run_test() as pilot:
+            assert app.org.store.entity_actuation is True
+            await pilot.press("f8")
+            await pilot.pause()
+            assert app.org.store.entity_actuation is False
+            assert app.org.entity_actuation is False
+            assert "actuation off" in app._topbar_text
+            assert "act OFF" in renderable_text(app.query_one("#topbar-right", Static))
+            await pilot.press("f8")
+            await pilot.pause()
+            assert app.org.store.entity_actuation is True
+            assert "actuation on" in app._topbar_text
+
+    asyncio.run(check())
+
+
+def test_ctrl_o_org_picker_swaps_keyboard(nursery_app, tmp_path):
+    """ctrl+o opens the keyboard picker; Enter on another organism swaps
+    to it (the sidebar's click path has no keyboard equivalent)."""
+    from replicanta import nursery as nursery_mod
+
+    app = nursery_app
+    seed = tmp_path / "organism.scl"
+    nursery_mod.create(tmp_path, "second", seed)
+
+    async def check():
+        async with app.run_test() as pilot:
+            await pilot.press("ctrl+o")
+            await pilot.pause()
+            from replicanta.tui import OrgPickerScreen
+
+            assert isinstance(app.screen, OrgPickerScreen)
+            await pilot.press("down")  # 'default' is awake+disabled; land on 'second'
+            await pilot.press("enter")
+            await pilot.pause()
+            await wait_until(lambda: app.org.dir_path.name == "second", message="swap to second")
+
+    asyncio.run(check())
 
 
 def test_ctrl_q_binding_exists_and_saves_before_quit(headless_app, monkeypatch):
