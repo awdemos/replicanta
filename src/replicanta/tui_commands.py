@@ -6,7 +6,7 @@ live in sentiment.py."""
 
 from pathlib import Path
 
-from replicanta import activity, extensions, fileutil, nursery, speech
+from replicanta import activity, breeding, extensions, fileutil, nursery, nursery_stats, speech
 from replicanta.tui_views import STYLE_DIM, STYLE_LEARNED, STYLE_WARN
 
 COMMANDS = [
@@ -100,6 +100,13 @@ COMMANDS = [
     ("/new", "/new [name]", "birth a new organism and swap to it", "Organisms"),
     ("/swap", "/swap name", "swap to another organism", "Organisms"),
     ("/organisms", "/organisms", "list all organisms", "Organisms"),
+    ("/compare", "/compare", "rank nursery organisms by persisted fitness", "Organisms"),
+    (
+        "/breed",
+        "/breed <parent-a> <parent-b> [child-name]",
+        "cross two organisms into a mutated child (explicit only)",
+        "Organisms",
+    ),
     (
         "/group",
         "/group start a b | stop",
@@ -287,6 +294,36 @@ def _cmd_organisms(app, parts):
     current = app.org.dir_path.name
     listing = ", ".join(f"*{n}" if n == current else n for n in names) or "(none)"
     app._append_log(f"organisms: {listing}  (* = current)", STYLE_DIM)
+
+
+def _cmd_compare(app, parts):
+    """/compare: rank every nursery organism by persisted fitness (score
+    trend + goal completion + belief diversity from artifacts/metrics.jsonl).
+    Works with a single organism — the table just has one row."""
+    rows = nursery_stats.rank_organisms(app.root)
+    for line in nursery_stats.format_table(rows, current=app.org.dir_path.name):
+        app._append_log(line, STYLE_DIM)
+
+
+def _cmd_breed(app, parts):
+    """/breed <parent-a> <parent-b> [child-name]: opt-in crossover. Gated
+    behind this explicit command like self-mod auto-apply — no autonomous
+    breeding path exists. The current organism is flushed first so a parent
+    that is awake contributes its live state, not its last save."""
+    if len(parts) not in (3, 4):
+        app._append_log("/breed needs two parent names — /breed <parent-a> <parent-b> [child-name]", STYLE_DIM)
+        return
+    app.org.flush(force=True)
+    try:
+        dest = breeding.breed(app.root, parts[1], parts[2], parts[3] if len(parts) == 4 else None)
+    except (ValueError, OSError) as exc:
+        app._append_log(f"/breed: {exc}", STYLE_WARN)
+    else:
+        app._append_log(
+            f"bred {dest.name} from {parts[1]} x {parts[2]} — /swap {dest.name} to meet it",
+            STYLE_LEARNED,
+            stamp=True,
+        )
 
 
 def _cmd_group(app, parts):
@@ -512,6 +549,8 @@ COMMAND_HANDLERS = {
     "/new": _cmd_new,
     "/swap": _cmd_swap,
     "/organisms": _cmd_organisms,
+    "/compare": _cmd_compare,
+    "/breed": _cmd_breed,
     "/group": _cmd_group,
     "/export": _cmd_export,
     "/save": _cmd_save,
@@ -614,6 +653,7 @@ def help_text():
         "F10      quit (now asks for confirmation)",
         "ctrl+b  toggle the sidebar",
         "ctrl+o  organism picker (keyboard swap)",
+        "ctrl+g  compare organisms (/compare nursery ranking)",
         "ctrl+q   quit immediately",
         "ctrl+c   press twice to quit",
         "ctrl+s   save now",
@@ -653,6 +693,13 @@ def help_text():
         "every member, and each one answers in turn. Address a single",
         "member with 'fern: …' or",
         "'@fern …'. /group stop ends it (members keep their memories).",
+        "",
+        "nursery selection: every wake cycle appends a metrics snapshot to",
+        "the organism's artifacts/metrics.jsonl. /compare ranks all nursery",
+        "organisms by persisted fitness (score trend, goal completion,",
+        "belief diversity). /breed <parent-a> <parent-b> [child-name]",
+        "crossovers two organisms into a new child with a small chaos",
+        "mutation — explicit only, like self-mod: nothing breeds itself.",
         "",
         "scripting: drop .lua files in scripts/ (see scripts/example.lua);",
         "they get on_birth/on_cycle/on_learned/on_utterance/on_fade(ctx)",

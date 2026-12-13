@@ -908,6 +908,7 @@ class OrganismApp(App):
         Binding("f9", "modules", "modules"),
         Binding("ctrl+b", "toggle_sidebar", show=False),
         Binding("ctrl+o", "org_picker", "organism picker"),
+        Binding("ctrl+g", "compare", "compare organisms"),
         Binding("ctrl+q", "quit", "quit"),
         Binding("f10", "confirm_quit", "quit"),
         Binding("ctrl+c", "quit", "quit"),
@@ -1312,6 +1313,11 @@ class OrganismApp(App):
             OrgPickerScreen(nursery.list_organisms(self.root), self.org.dir_path.name),
             on_choice,
         )
+
+    def action_compare(self):
+        """ctrl+g: the /compare nursery ranking as one key (measurement
+        layer's keyboard entry point; F2/F4/F7/F8 and ctrl+o stay taken)."""
+        tui_commands.COMMAND_HANDLERS["/compare"](self, ["/compare"])
 
     def action_toggle_sidebar(self):
         """ctrl+b: show/hide the nursery sidebar (auto-hidden on narrow

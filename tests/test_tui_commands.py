@@ -39,7 +39,7 @@ def test_completion_derives_from_the_same_vocabulary():
 
 
 def test_completion_matches_prefix():
-    assert tui_commands.completion_matches("/c") == ["/chaos", "/camera"]
+    assert tui_commands.completion_matches("/c") == ["/chaos", "/camera", "/compare"]
     assert tui_commands.completion_matches("/") == tui_commands.COMMAND_NAMES
     assert tui_commands.completion_matches("hello") is None
     assert tui_commands.completion_matches("") is None
@@ -54,7 +54,7 @@ def test_complete_command_cycles_fixed_candidate_list():
     for _ in range(4):
         value, index = tui_commands.complete_command(value, matches, index)
         seen.append(value)
-    assert seen == ["/chaos", "/camera", "/chaos", "/camera"]
+    assert seen == ["/chaos", "/camera", "/compare", "/chaos"]
 
 
 def test_complete_command_preserves_args_after_token():
