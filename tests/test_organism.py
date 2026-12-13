@@ -230,6 +230,17 @@ def test_contradiction_prunes_lower_confidence(store):
     assert ("apple", "color", "green") in store.archived()
 
 
+def test_contradiction_winning_new_belief_is_inserted(store):
+    # The stronger NEW belief must survive the contradiction: the old one is
+    # archived, the new one inserted (regression: both sides used to be lost).
+    store.add(("apple", "color", "red"), 0.6)
+    store.add(("apple", "color", "green"), 0.9)
+    assert store.conf(("apple", "color", "green")) == 0.9
+    assert ("apple", "color", "red") not in store.beliefs()
+    assert ("apple", "color", "red") in store.archived()
+    assert store.archived_map[("apple", "color", "red")] == 0.6
+
+
 def test_invalid_value_rejected(store):
     with pytest.raises(ValueError):
         store.add(("apple", "color", "Not Valid!"), 0.9)

@@ -292,6 +292,7 @@ class BeliefStore:
         key = (obj, attr, val)
         contradiction_seen = False
         adverse = 0.0
+        new_wins = False
         with self._lock:
             for (o, a, v), c in list(self.beliefs_map.items()):
                 if (
@@ -308,6 +309,10 @@ class BeliefStore:
                         self._unindex_belief((o, a, v))
                         self.note_activity("beliefs_archived")
                         self._record_surprise((o, a, v), belief)
+                        # Fall through to insert the winning (stronger) new
+                        # belief below — archiving the old one must not also
+                        # discard the correction.
+                        new_wins = True
                     else:
                         self.archived_map[key] = conf
                         self.note_activity("beliefs_archived")
@@ -319,7 +324,7 @@ class BeliefStore:
         # Outside the lock: on_adverse may run user code.
         if adverse and self.on_adverse is not None:
             self.on_adverse(adverse)
-        if contradiction_seen:
+        if contradiction_seen and not new_wins:
             return
         # The reasoner contradiction note reflects the map as it was BEFORE
         # this insertion (the insert below invalidates the derived cache) —
