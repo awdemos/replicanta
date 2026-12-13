@@ -16,7 +16,7 @@ from typing import Any, ClassVar
 import scallopy
 
 from replicanta import config as project_config
-from replicanta import extensions, goals, learning, mud, sentiment, telemetry
+from replicanta import extensions, goals, learning, mud, nursery_stats, sentiment, telemetry
 from replicanta import memory as memory_module
 from replicanta.fileutil import atomic_write_text
 from replicanta.gitstate import CONDITION_TEXT as GIT_CONDITION_TEXT
@@ -181,6 +181,9 @@ class BeliefStore:
         # games on its behalf). Persisted next to auto_apply_patches; modules
         # read it through their capability bridges.
         self.entity_actuation = True
+        # Lineage label ("bred from X x Y" for a bred child, "" otherwise);
+        # persisted so the nursery's selection history survives reloads.
+        self.lineage = ""
 
     def _bump_version(self):
         """Mark the rendered mind-state changed (narration cache invalidation)."""
@@ -683,6 +686,7 @@ class BeliefStore:
                 "fatigue": self.fatigue,
                 "auto_apply_patches": self.auto_apply_patches,
                 "entity_actuation": self.entity_actuation,
+                "lineage": self.lineage,
                 "self_goal_candidates": list(self.self_goal_candidates),
                 "said_vs_held": list(self.said_vs_held),
                 # lifecycle + wall-clock persistence: restored on the next boot
@@ -783,6 +787,7 @@ class BeliefStore:
             self.last_reflect_cycle = state.get("last_reflect_cycle", 0)
             self.auto_apply_patches = state.get("auto_apply_patches", False)
             self.entity_actuation = state.get("entity_actuation", True)
+            self.lineage = state.get("lineage", "")
             self.self_goal_candidates = [
                 dict(c)
                 for c in _as_list(state.get("self_goal_candidates"))
@@ -2167,6 +2172,43 @@ class Organism:
         """Return a fresh ``Metrics`` wrapper for the organism's store."""
         return Metrics(self.store)
 
+    def metrics_record(self):
+        """One compact per-cycle snapshot for the nursery metrics history
+        (artifacts/metrics.jsonl): score components, goal state, skill-use
+        totals, belief diversity and stress/fatigue debts. Small enough to
+        stay under nursery_stats.MAX_LINE_BYTES."""
+        store = self.store
+        m = Metrics(store)
+        skills = self.skills.list()
+        beliefs = store.beliefs()
+        active = store.active_goal()
+        return {
+            "name": self.dir_path.name,
+            "cycle": store.cycle,
+            "ts": time.time(),
+            "score": round(m.score(), 3),
+            "beliefs": m.belief_count,
+            "rules": m.rule_count,
+            "depth": m.total_depth,
+            "abstraction": m.abstraction_count,
+            "namespaces": len({obj for (obj, _a, _v) in beliefs}),
+            "goals_done": sum(1 for g in store.goals if g["done_cycle"] is not None),
+            "goal": active["text"] if active else None,
+            "skills": len(skills),
+            "skill_uses": sum(s.uses for s in skills),
+            "stress": round(store.stress, 3),
+            "fatigue": round(store.fatigue, 3),
+            "lineage": store.lineage or None,
+        }
+
+    def _record_metrics(self):
+        """Append this cycle's metrics snapshot; a broken history file must
+        never kill the wake cycle, so I/O errors are logged, not raised."""
+        try:
+            nursery_stats.append_metrics(self.dir_path, self.metrics_record())
+        except OSError as exc:
+            logger.warning("metrics record failed: %s", exc)
+
     def chaos_effective(self):
         """Chaos knob nudged upward by sustained stress: once stress exceeds
         0.5, each +0.1 of stress adds +0.03 to effective chaos (clamped at 1)."""
@@ -2210,6 +2252,7 @@ class Organism:
                     new_beliefs.extend(self.questioner.ask(a, b))
             self.store.bump_cycle()
             self.flush(force=True)
+            self._record_metrics()
             return new_beliefs
 
         genome_text = self.store.render_scl()
@@ -2262,6 +2305,7 @@ class Organism:
 
         self.store.bump_cycle()
         self.flush(force=True)
+        self._record_metrics()
         return new_beliefs
 
     def _sleep(self):
