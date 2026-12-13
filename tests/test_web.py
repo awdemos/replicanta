@@ -272,6 +272,20 @@ def test_settings_cover_chaos_focus_and_mutation_consent(live):
     assert "between 0 and 1" in error["error"]
 
 
+def test_settings_entity_actuation_toggle(live):
+    """Web parity for the TUI F8 / /actuation kill switch: the settings
+    endpoint flips the persisted flag and the snapshot mirrors it."""
+    status, _headers, state = request(live, "/api/settings", {"entity_actuation": False})
+    assert status == 200
+    assert state["organism"]["entity_actuation"] is False
+    assert live.app.org.store.entity_actuation is False
+    assert live.app.org.entity_actuation is False
+    status, _headers, state = request(live, "/api/settings", {"entity_actuation": True})
+    assert status == 200
+    assert state["organism"]["entity_actuation"] is True
+    assert live.app.org.store.entity_actuation is True
+
+
 def test_mutation_approve_reject_and_revert(live):
     entry = {"kind": "seed", "text": "consider the source"}
     extensions.propose(live.app.extension_path, entry)
