@@ -206,13 +206,19 @@ def state_snapshot(org):
     return snapshot
 
 
-def record_recall(snapshot):
+def record_recall(snapshot, store=None):
     """Bookkeeping pass for a snapshot already taken: bump the recall
     counter on the memories it surfaced, so future rankings favour what
     the voice actually thinks about. Kept out of state_snapshot, which
-    stays a pure read; the arena calls this once per debate."""
+    stays a pure read; the arena calls this once per debate. With a
+    ``store``, the bump goes through BeliefStore.note_recall (locked +
+    dirty) so the reinforcement persists across restarts; without one it
+    falls back to the plain in-memory bump."""
     for mem in snapshot.get("ranked_memories", ()):
-        memory_module.MemoryScorer.mark_recalled(mem)
+        if store is not None:
+            store.note_recall(mem)
+        else:
+            memory_module.MemoryScorer.mark_recalled(mem)
 
 
 def _last_self_exchange(chat_log):

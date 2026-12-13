@@ -24,6 +24,11 @@ KIND_WEIGHTS = {
     "mud": 0.05,
 }
 
+# Mild per-cycle decay of recall reinforcement (audit L5): without it the
+# first memories an organism ever recalls would entrench forever once
+# persisted. 0.99/cycle halves the boost after ~69 cycles.
+RECALL_DECAY = 0.99
+
 
 def _tokens(text: str) -> list[str]:
     return [t for t in _TOKEN_RE.findall(text.lower()) if len(t) > 1]

@@ -489,6 +489,26 @@ class BeliefStore:
             self._bump_version()
             return entry
 
+    def note_recall(self, memory):
+        """Persist one recall reinforcement on a memory dict. MemoryScorer.rank
+        hands out the LIVE dicts, so the bump must take the store lock and set
+        dirty — otherwise the only learning signal in ranking is lost on every
+        restart (and races save()'s snapshot)."""
+        with self._lock:
+            memory["recall"] = memory.get("recall", 0) + 1
+            self.dirty = True
+
+    def bump_cycle(self):
+        """Advance the cycle counter and apply the mild recall decay
+        (memory.RECALL_DECAY) so early favorites cannot entrench: reinforcement
+        earned long ago fades gradually unless the voice keeps recalling."""
+        self.cycle += 1
+        with self._lock:
+            for mem in self.memory:
+                recall = mem.get("recall")
+                if recall:
+                    mem["recall"] = recall * memory_module.RECALL_DECAY
+
     # -- self-statement candidates (speech -> state loop) --------------------
     def add_self_goal_candidate(self, text):
         """Record an intention the entity stated in its own reply. Repeat
@@ -1343,7 +1363,7 @@ class Lifecycle:
         self._track_fade()
         if self.state == "dead":
             return self.state
-        self.store.cycle += 1
+        self.store.bump_cycle()
         if self.state == "wake":
             self.transition("sleep")
         else:
@@ -2174,7 +2194,7 @@ class Organism:
                 if len(pairs) >= 2:
                     a, b = rng.sample(pairs, 2)
                     new_beliefs.extend(self.questioner.ask(a, b))
-            self.store.cycle += 1
+            self.store.bump_cycle()
             self.flush(force=True)
             return new_beliefs
 
@@ -2226,7 +2246,7 @@ class Organism:
                 self.store.finish_thread(thread_id, error=str(exc))
                 logger.warning("wake question failed: %s", exc)
 
-        self.store.cycle += 1
+        self.store.bump_cycle()
         self.flush(force=True)
         return new_beliefs
 
