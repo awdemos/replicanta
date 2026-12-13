@@ -212,7 +212,7 @@ class ThoughtArena:
         with lock:
             activity.record_digest(org.store)
         snapshot = dict(narration.state_snapshot(org))
-        narration.record_recall(snapshot)
+        narration.record_recall(snapshot, org.store)
         # every debate circles a different concrete thing — this rotation is
         # what keeps the idle voice from repeating itself; the last few
         # seeds are excluded so a static pool (idle organism) still varies.

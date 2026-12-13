@@ -246,6 +246,42 @@ def test_invalid_value_rejected(store):
         store.add(("apple", "color", "Not Valid!"), 0.9)
 
 
+def test_recall_persists_across_save_load(tmp_path):
+    # note_recall must set dirty under the lock, or the reinforcement (the
+    # only learning signal in memory ranking) is lost on every restart.
+    store = BeliefStore(tmp_path)
+    store.remember("harsh", "the user said the deep water is warm")
+    mem = store.memory[-1]
+    store.note_recall(mem)
+    store.note_recall(mem)
+    assert mem["recall"] == 2
+    assert store.dirty
+    store.save()
+    fresh = BeliefStore(tmp_path)
+    fresh.load()
+    assert fresh.memory[-1]["recall"] == 2
+
+
+def test_bump_cycle_decays_recall(store):
+    store.remember("harsh", "an early favorite")
+    mem = store.memory[-1]
+    mem["recall"] = 100
+    store.bump_cycle()
+    assert store.cycle == 1
+    assert mem["recall"] == pytest.approx(99.0)
+
+
+def test_record_recall_routes_through_store(store):
+    from replicanta import narration
+
+    store.remember("kind", "a memory the voice thinks about")
+    mem = store.memory[-1]
+    store.dirty = False
+    narration.record_recall({"ranked_memories": [mem]}, store)
+    assert mem["recall"] == 1
+    assert store.dirty
+
+
 def test_render_scl_matches_import_file_format(store):
     store.add(("apple", "color", "red"), 0.9)
     scl = store.render_scl()
