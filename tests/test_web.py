@@ -822,3 +822,38 @@ def test_run_failed_browser_prints_token(tmp_path, monkeypatch, capsys):
     assert "glasshouse-session" in out
     # run() cleans the credential file up on shutdown
     assert not (tmp_path / ".replicanta" / "glasshouse-session").exists()
+
+
+def test_deliver_token_creates_0600_file(tmp_path, monkeypatch):
+    """The token file must be 0600 from creation — atomic_write_text
+    (mkstemp 0600 + os.replace) closes the umask window that the old
+    write_text-then-chmod left open."""
+    web, _org, _holder = _web_run_setup(tmp_path, monkeypatch)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    web._deliver_token("sekret")
+    p = tmp_path / ".replicanta" / "glasshouse-session"
+    assert p.read_text() == "sekret"
+    assert p.stat().st_mode & 0o777 == 0o600
+
+
+def test_sigterm_handler_clears_token(tmp_path, monkeypatch):
+    """kill (SIGTERM) must not leave the bearer token behind: the handler
+    installed by _install_token_cleanup removes the file before exiting,
+    and run() restores the previous disposition afterwards."""
+    import signal
+
+    web, _org, _holder = _web_run_setup(tmp_path, monkeypatch)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    p = tmp_path / ".replicanta" / "glasshouse-session"
+    p.parent.mkdir(parents=True)
+    p.write_text("sekret")
+    previous = web._install_token_cleanup()
+    try:
+        handler = signal.getsignal(signal.SIGTERM)
+        assert callable(handler)
+        with pytest.raises(SystemExit):
+            handler(signal.SIGTERM, None)
+        assert not p.exists()
+    finally:
+        if previous is not None:
+            signal.signal(signal.SIGTERM, previous)
