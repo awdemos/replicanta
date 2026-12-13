@@ -477,17 +477,31 @@ class BeliefStore:
     # -- episodic memory ----------------------------------------------------
     def remember(self, kind, text):
         """Record one notable episode (cycle-stamped), capped at
-        MEMORY_LIMIT with oldest-first eviction. `kind` is a free-form
+        MEMORY_LIMIT with importance-aware eviction. `kind` is a free-form
         tag; MUD events are recorded with kind "mud" by the TUI."""
         with self._lock:
             entry = {"cycle": self.cycle, "kind": kind, "text": text}
             memory_module.attach_importance(entry, current_cycle=self.cycle)
             self.memory.append(entry)
             if len(self.memory) > MEMORY_LIMIT:
-                del self.memory[: len(self.memory) - MEMORY_LIMIT]
+                self._evict_memory()
             self.dirty = True
             self._bump_version()
             return entry
+
+    def _evict_memory(self):
+        """Drop the weakest memories, not just the oldest (audit L1):
+        eviction consults the importance stamped at write time — score
+        first, age as the tie-break (newer survives equal scores). Entries
+        with no stamped importance (legacy state.json) count as 0.5, so
+        they leave before anything weighted higher."""
+        excess = len(self.memory) - MEMORY_LIMIT
+        order = sorted(
+            range(len(self.memory)),
+            key=lambda i: (self.memory[i].get("importance", 0.5), self.memory[i].get("cycle", 0)),
+        )
+        victims = set(order[:excess])
+        self.memory = [m for i, m in enumerate(self.memory) if i not in victims]
 
     def note_recall(self, memory):
         """Persist one recall reinforcement on a memory dict. MemoryScorer.rank

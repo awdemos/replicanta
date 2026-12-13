@@ -13,6 +13,7 @@ from replicanta import extensions as ext_mod
 from replicanta import speech
 from replicanta.organism import (
     CHAT_LOG_LIMIT,
+    MEMORY_LIMIT,
     AttentionWindow,
     BeliefStore,
     ChaosKnob,
@@ -280,6 +281,31 @@ def test_record_recall_routes_through_store(store):
     narration.record_recall({"ranked_memories": [mem]}, store)
     assert mem["recall"] == 1
     assert store.dirty
+
+
+def test_eviction_prefers_low_importance(store):
+    # Importance-aware eviction (audit L1): a high-importance episode from
+    # early on must survive the pressure of MEMORY_LIMIT later memories,
+    # instead of being FIFO-dropped like before.
+    for i in range(MEMORY_LIMIT):
+        store.remember("dream", f"dream {i}")
+    store.remember("harsh", "a lesson that matters")
+    assert len(store.memory) == MEMORY_LIMIT
+    kinds = [m["kind"] for m in store.memory]
+    assert kinds.count("harsh") == 1
+    assert kinds.count("dream") == MEMORY_LIMIT - 1
+    # the weakest/oldest fodder leaves, not the early lesson
+    assert "dream 0" not in [m["text"] for m in store.memory]
+
+
+def test_eviction_ties_break_by_age(store):
+    # Equal importance: the oldest leaves first (FIFO behaviour preserved
+    # for same-weight fodder like a run of dreams).
+    for i in range(MEMORY_LIMIT + 1):
+        store.remember("dream", f"dream {i}")
+    assert len(store.memory) == MEMORY_LIMIT
+    assert store.memory[0]["text"] == "dream 1"
+    assert store.memory[-1]["text"] == f"dream {MEMORY_LIMIT}"
 
 
 def test_render_scl_matches_import_file_format(store):
