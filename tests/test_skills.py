@@ -391,6 +391,36 @@ def test_irrelevant_skills_not_injected(tmp_path):
     assert snap["skills"] == []
 
 
+def test_fallback_reply_counts_skill_use(tmp_path, monkeypatch):
+    """Everyday delivery counts (audit L3): record_use used to run only
+    from scored arena debates, so skills quoted into fallback replies
+    never moved `uses` and archive_ineffective could never fire for
+    them. A failed debate still delivers a reply — count the retrieval
+    (neutral: effectiveness only moves on verdicts)."""
+    from replicanta.arena import ThoughtArena
+
+    org = _organism(tmp_path)
+    org.store.add(("user", "like_rain", "true"), 0.8)
+    org.skills.save(
+        skills.Skill(
+            name="rain talk",
+            when="the user likes rain",
+            how="ask one follow-up",
+            created_cycle=0,
+            updated_cycle=0,
+        )
+    )
+
+    def boom(prompt, model, timeout, temperature=0.95):
+        raise RuntimeError("ollama down")
+
+    patch_generate(monkeypatch, boom)
+    out = ThoughtArena().emerge(org, task="ask_user", fallback=lambda _snap: "fallback question?")
+    assert out == "fallback question?"
+    assert org.skills.get("rain talk").uses == 1
+    assert org.skills.get("rain talk").effectiveness == 0.5
+
+
 def test_skill_effectiveness_updates_on_recorded_outcome(tmp_path):
     org = _organism(tmp_path)
     org.skills.save(

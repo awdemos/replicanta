@@ -147,7 +147,7 @@ class ThoughtArena:
         """
         prepped = self._prepare(org, user_message, task, question, temperature, structured)
         if not prepped.voice_online:
-            return self._fallback(org.store, prepped.snapshot, user_message, fallback)
+            return self._fallback(org, prepped.snapshot, user_message, fallback)
         try:
             result = self._debate(
                 org,
@@ -180,7 +180,7 @@ class ThoughtArena:
         """
         prepped = self._prepare(org, user_message, task, question, temperature, structured)
         if not prepped.voice_online:
-            return self._fallback(org.store, prepped.snapshot, user_message, fallback)
+            return self._fallback(org, prepped.snapshot, user_message, fallback)
         try:
             result = self._quick_take(
                 org,
@@ -251,10 +251,10 @@ class ThoughtArena:
         if isinstance(outcome, (NoUsableCandidateError, json.JSONDecodeError)):
             # content failure (model answered, nothing usable / bad
             # payload) — the voice itself is fine, so don't mark it offline
-            return self._fallback(org.store, snapshot, user_message, fallback)
+            return self._fallback(org, snapshot, user_message, fallback)
         if isinstance(outcome, (urllib.error.URLError, OSError, RuntimeError)):
             llmclient.note_voice_failure()
-            return self._fallback(org.store, snapshot, user_message, fallback)
+            return self._fallback(org, snapshot, user_message, fallback)
         if isinstance(outcome, BaseException):
             raise outcome
         result = outcome
@@ -485,8 +485,14 @@ class ThoughtArena:
             factor = 0.85  # calm: a notch tighter than the default band
         return round(min(max(temperature * factor, 0.3), 1.25), 2)
 
-    def _fallback(self, store, snapshot, user_message, fallback):
+    def _fallback(self, org, snapshot, user_message, fallback):
+        store = org.store
         activity.note(store, "fallbacks")
+        # The reply goes out without a debate verdict: count the skills
+        # that were on screen as retrieved, so everyday use is not
+        # invisible to archive_ineffective (audit L3). Scored debates
+        # record their own outcome in _settle instead — exactly once.
+        narration.record_skill_use(snapshot, org)
         if fallback is not None:
             return fallback(snapshot)
         if user_message:
