@@ -5,10 +5,13 @@ loopback by default, serves a small bundled client, and delegates every state
 change to the same public organism/nursery APIs used by the TUI.
 """
 
+import atexit
 import base64
+import contextlib
 import json
 import logging
 import secrets
+import signal
 import threading
 import webbrowser
 from datetime import UTC, datetime
@@ -1178,22 +1181,45 @@ def _deliver_token(token):
     """Write the bearer token to a 0600 file and print only its path.
 
     Keeps the credential out of terminal scrollback and log captures.
-    The file is removed again on shutdown (see run()).
+    The file is removed again on shutdown (see run()). Creation is atomic
+    via fileutil.atomic_write_text (mkstemp 0600 + os.replace), so the
+    token never exists at the default umask mode, not even briefly.
     """
     path = Path.home() / ".replicanta" / "glasshouse-session"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(token)
-    path.chmod(0o600)
+    fileutil.atomic_write_text(path, token)
     print(f"Session credential written to {path} (mode 0600)")
 
 
 def _clear_token():
     """Remove the bearer-token file written by _deliver_token, if present."""
     path = Path.home() / ".replicanta" / "glasshouse-session"
-    try:
+    with contextlib.suppress(OSError):
         path.unlink(missing_ok=True)
-    except OSError:
-        pass
+
+
+def _install_token_cleanup():
+    """Make token-file removal survive the common kill paths.
+
+    run()'s finally only covers KeyboardInterrupt; SIGTERM's default action
+    (``kill``) and hard crashes would otherwise leave the 0600 bearer-token
+    file on disk. Register atexit (normal exit + unhandled exceptions) and a
+    SIGTERM handler (clear the file, then SystemExit so run()'s finally
+    still unwinds). Returns the previous SIGTERM disposition so callers can
+    restore it, or None when the handler could not be installed (not the
+    main thread) — atexit still covers those exits.
+    """
+    atexit.register(_clear_token)
+
+    def _handler(_signum, _frame):
+        _clear_token()
+        raise SystemExit(0)
+
+    try:
+        previous = signal.signal(signal.SIGTERM, _handler)
+    except ValueError:
+        return None
+    return previous
 
 
 def run(root, organism, spawn=None, host="127.0.0.1", port=8765, open_browser=True, allow_lan=False):
@@ -1229,11 +1255,15 @@ def run(root, organism, spawn=None, host="127.0.0.1", port=8765, open_browser=Tr
         threading.Timer(0.2, _open).start()
     else:
         _deliver_token(app.token)
+    prev_sigterm = _install_token_cleanup()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        if prev_sigterm is not None:
+            with contextlib.suppress(ValueError):
+                signal.signal(signal.SIGTERM, prev_sigterm)
         app.stop_scheduler()
         server.glasshouse.org.flush(force=True)
         server.server_close()
