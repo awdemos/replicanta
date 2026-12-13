@@ -157,6 +157,23 @@ def test_main_rejects_invalid_org_name(monkeypatch, tmp_path):
         tui.main()
 
 
+def test_main_default_dir_is_xdg_data_not_package(monkeypatch, tmp_path):
+    """--dir defaults to $XDG_DATA_HOME/replicanta (bootstrapped with the
+    template genome), never the installed package directory — live organism
+    state must not be written inside src/replicanta/ (regression)."""
+    import pytest
+
+    from replicanta import tui
+
+    xdg = tmp_path / "xdg"
+    monkeypatch.setenv("XDG_DATA_HOME", str(xdg))
+    monkeypatch.setattr("sys.argv", ["replicanta", "--org", "../evil"])
+    with pytest.raises(SystemExit):
+        tui.main()
+    assert (xdg / "replicanta" / "organism.scl").exists()
+    assert not (xdg / "replicanta" / "organisms" / "default" / "state.json").exists()
+
+
 def test_command_palette_fills_input(headless_app):
     """ctrl+p must open the command palette; selecting a command fills the
     chat input with the command name and a trailing space."""

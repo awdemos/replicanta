@@ -7,6 +7,7 @@ import contextlib
 import logging
 import os
 import random
+import shutil
 import signal
 import tempfile
 import threading
@@ -3138,7 +3139,16 @@ def main():
     )
 
     parser = argparse.ArgumentParser(description="Replicanta TUI")
-    parser.add_argument("--dir", default=str(Path(__file__).parent))
+    # The nursery root defaults to the user's data directory (XDG), NOT the
+    # installed package directory: state.json, kv/ and artifacts/ must never
+    # be written inside src/replicanta/ (or site-packages). --dir still
+    # overrides, e.g. to point at a repo checkout that already has a nursery.
+    _xdg_data = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
+    parser.add_argument(
+        "--dir",
+        default=str(_xdg_data / "replicanta"),
+        help="nursery root directory (default: $XDG_DATA_HOME/replicanta, else ~/.local/share/replicanta)",
+    )
     parser.add_argument("--org", default=None, help="organism name in the nursery")
     parser.add_argument("--wake", type=int, default=300)
     parser.add_argument("--sleep", type=int, default=60)
@@ -3171,6 +3181,14 @@ def main():
     )
     args = parser.parse_args()
     root = Path(args.dir)
+    if not (root / "organism.scl").exists():
+        # Bootstrap a fresh nursery: seed the read-only template genome from
+        # the package. Existing nurseries (with or without --dir overrides)
+        # are never touched.
+        root.mkdir(parents=True, exist_ok=True)
+        template = Path(__file__).parent / "organism.scl"
+        if template.exists():
+            shutil.copy(template, root / "organism.scl")
     nursery.migrate(root)
     name = args.org or nursery.current(root)
     if not nursery.NAME_RE.match(name):
