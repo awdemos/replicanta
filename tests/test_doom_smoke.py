@@ -14,6 +14,7 @@ from textual.widgets import Input, Label, Static
 
 from conftest import neuter_background_loops, wait_until
 from replicanta import nursery as nursery_mod
+from replicanta import voice
 from replicanta.organism import Organism
 from replicanta.tui import DoomScreen, OrganismApp
 
@@ -43,6 +44,14 @@ def doom_app(monkeypatch, tmp_path):
     app = OrganismApp(org, root=tmp_path)
     neuter_background_loops(monkeypatch, app)
     monkeypatch.setattr(app, "refresh_status", lambda: None)
+    # Hermetic voice by default: the start-up stagger turns must never hold
+    # _responding through a REAL generation (a live backend on the host made
+    # cooldown-retry assertions order-sensitive under load). Tests that want
+    # auto-play to move stub voice.online/doom_move themselves — their
+    # monkeypatch lands after this one and wins.
+    monkeypatch.setattr(voice, "online", lambda: False)
+    monkeypatch.setattr(voice, "probe", lambda model=None: False)
+    monkeypatch.setattr(voice, "doom_move", lambda org, on_token=None: None)
     yield app
     app.org.module_loader.registry.get("doom").stop()
 
