@@ -154,6 +154,15 @@ class MudController:
         self._text = ""  # latest render, mirrored into the overlay
         self._org = None  # organism the current session belongs to
         self._dream_org = None  # organism a scenario dream belongs to
+        self._closed = False  # set by shutdown(): no timer may be armed after
+
+    # -- lifecycle -------------------------------------------------------------
+    def shutdown(self):
+        """Deterministic teardown latch, same rationale as DoomController.shutdown():
+        the choose-move worker marshals ``apply`` back onto the loop after
+        the pumps drained, and ``apply`` re-arms the turn timer via
+        ``schedule`` — an orphan task that nothing will cancel."""
+        self._closed = True
 
     # -- org identity ----------------------------------------------------------
     def _bound_org(self):
@@ -545,6 +554,8 @@ class MudController:
             self.schedule()
 
     def schedule(self):
+        if self._closed:
+            return  # app shutting down: never arm past the drain
         if self._session_stale():
             self._drop_session()
             return
@@ -552,6 +563,8 @@ class MudController:
             self._app.set_timer(MUD_TURN_DELAY, self.next_turn)
 
     def next_turn(self):
+        if self._closed:
+            return
         if self._session_stale():
             self._drop_session()
             return
@@ -606,6 +619,26 @@ class DoomController:
         self._repaint_timer = None
         self._turn_timers = set()  # Timer handles armed for entity auto-play
         self._org = None  # organism the current game session belongs to
+        self._closed = False  # set by shutdown(): no timer may be armed after
+
+    # -- lifecycle -------------------------------------------------------------
+    def shutdown(self):
+        """Deterministically tear the controller down at app shutdown.
+
+        A turn worker blocked in a voice generation can still finish while
+        the event loop is being drained *after* Textual has already closed
+        its message pumps and run ``Timer._stop_all``. Its ``finally``
+        marshals ``schedule_turn`` back onto the loop, which would arm a
+        fresh auto-play timer that nothing will ever cancel — surfacing as
+        ``Task was destroyed but it is pending!`` (textual/timer.py). The
+        app calls this from ``_shutdown`` (the single funnel both
+        ``run_async`` and ``run_test`` go through) so the latch is set
+        BEFORE the pumps drain; every late arming path then no-ops instead.
+        Idempotent."""
+        self._closed = True
+        self.cancel_auto()
+        self.stop_repaint()
+        self._org = None
 
     # -- org identity ----------------------------------------------------------
     def _session_stale(self):
@@ -797,6 +830,8 @@ class DoomController:
         """Arm an auto-play turn timer, tracking the handle controller-side
         (no digging through Textual's private timer set). The wrapper
         discards its own handle when it fires."""
+        if self._closed:
+            return None  # app shutting down: never arm past the drain
 
         def fire():
             self._turn_timers.discard(box[0])
@@ -982,6 +1017,8 @@ class DoomController:
             pending.update(trimmed)
 
     def schedule_turn(self):
+        if self._closed:
+            return  # app shutting down: a late worker callback must not arm
         if self._app._responding or self._app._self_talking:
             return
         if self._session_stale():
@@ -1006,6 +1043,8 @@ class DoomController:
         thread. Cheap guards run here; the synchronous voice generation
         (up to OLLAMA_TIMEOUT) runs in an app-owned worker thread so the
         TUI never freezes behind it — the stop key stays responsive."""
+        if self._closed:
+            return
         if self._app._responding:
             return  # a turn (or a chat response) is already in flight
         if self._session_stale():
