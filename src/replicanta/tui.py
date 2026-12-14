@@ -1409,6 +1409,21 @@ class OrganismApp(App):
         self._arm_hard_exit()
         self.exit()
 
+    async def _shutdown(self):
+        """Deterministic controller teardown BEFORE Textual drains its
+        message pumps. A turn worker blocked in a voice generation can
+        finish while the loop is still being drained after shutdown (the
+        default executor joins it at interpreter exit); its finally-block
+        call_from_thread would re-arm auto-play timers that nothing will
+        ever cancel — 'Task was destroyed but it is pending!'. Latching the
+        controllers here (the single funnel both run_async and run_test go
+        through, before Timer._stop_all runs) makes every late arming path
+        a no-op. Best-effort: a controller failure must never block exit."""
+        for controller in (self._doom, self._mud):
+            with contextlib.suppress(Exception):
+                controller.shutdown()
+        await super()._shutdown()
+
     def _shutdown_module_children(self):
         """Deterministically stop module-spawned children (the doom-ascii
         process, the arm bridge's threads, managed capability processes)
