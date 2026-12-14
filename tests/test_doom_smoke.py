@@ -314,7 +314,14 @@ def test_overlay_arrows_reach_the_game_even_when_the_frame_overflows(doom_app):
 
             await wait_until(painted, message="doom frame to render")
             scroll = app.screen.query_one("#doom-scroll")
-            assert scroll.show_vertical_scrollbar
+            # show_vertical_scrollbar is a reactive computed on the layout
+            # pass AFTER the 10Hz repaint timer writes the frame content;
+            # under CPU load that lag exceeds a bare assert's window (it
+            # read stale False), so wait for the reactive instead.
+            await wait_until(
+                lambda: scroll.show_vertical_scrollbar,
+                message="overflow scrollbar to appear once laid out",
+            )
             got = []
             real = app._doom.key_command
             app._doom.key_command = lambda cmd: (got.append(cmd), real(cmd))[1]
