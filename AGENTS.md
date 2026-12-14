@@ -137,3 +137,7 @@ dagger call lint --source=.
 - LuaHost event handlers run under the host lock on the caller's thread —
   a blocking handler stalls ALL delivery. Emits recurse through
   `LuaHost.fire` with a depth guard (8) so utterance→utterance loops drop.
+
+## CI policy
+
+Never use GitHub Actions in this project. Do not create or commit `.github/workflows/` files, ever. If automation is needed, run it locally.
