@@ -11,7 +11,7 @@ to behave in this repo, `ADVERSARIAL_REVIEW.md` tells the agent that its
 output is expected to survive **adversarial review** — and defines how that
 review is performed, what it hunts for, and how findings are reported.
 
-Drop this file in a repository root (alongside `AGENTS.md` / `CLAUDE.md`).
+Drop this file in a repository root (alongside `AGENTS.md` / `ASSISTANT.md`).
 Agents that support the convention pick it up automatically. Modify only the
 `## Repo-specific rules` section for your project; the protocol and lenses
 below are the portable standard and must not be weakened (you may add lenses,
