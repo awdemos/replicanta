@@ -156,11 +156,11 @@ ollama serve
 
 > Warning: `OLLAMA_HOST=0.0.0.0` exposes the Ollama API (model pull and delete, arbitrary prompt execution) to your whole LAN with no auth. Prefer binding a specific interface or firewalling port 11434 to the container subnet.
 
-Start the Container Use MCP server (Model Context Protocol, how an agent talks to a tool) and ask your agent to create an environment and run Replicanta in web mode. With Claude Code:
+Start the Container Use MCP server (Model Context Protocol, how an agent talks to a tool) and ask your agent to create an environment and run Replicanta in web mode. With an MCP-capable assistant:
 
 ```bash
-claude mcp add container-use -- container-use stdio
-# Then prompt Claude: "Start Replicanta in a Container Use environment with --web
+assistant-model mcp add container-use -- container-use stdio
+# Then prompt the assistant: "Start Replicanta in a Container Use environment with --web
 # and tell me the URL and environment id."
 ```
 
