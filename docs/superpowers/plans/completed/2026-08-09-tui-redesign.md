@@ -479,7 +479,7 @@
   Kill the existing tmux TUI process and restart:
   ```bash
   kill <pid>
-  tmux send-keys -t orgtui-fix:1.1 "cd /var/home/a/code/replicanta && .venv/bin/replicanta --dir /home/a/.tmp/opencode/replicanta-selfhearing --org selfhearing --chaos 0" Enter
+  tmux send-keys -t orgtui-fix:1.1 "cd $PWD && .venv/bin/replicanta --dir ~/.tmp/opencode/replicanta-selfhearing --org selfhearing --chaos 0" Enter
   ```
   Capture the pane and verify: top bar, sidebar, bottom bar, tabs, and scrolling.
 

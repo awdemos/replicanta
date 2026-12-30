@@ -73,7 +73,7 @@ def test_module_loader_discovers_valid_modules(tmp_path):
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `cd /var/home/a/code/replicanta && .venv/bin/pytest tests/test_modules.py -v`
+Run: `cd $PWD && .venv/bin/pytest tests/test_modules.py -v`
 
 Expected: `ModuleNotFoundError: No module named 'replicanta.modules'`.
 

@@ -3,7 +3,7 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use `superpowers:executing-plans` or `superpowers:subagent-driven-development`. Steps use checkbox syntax for tracking.
 
 **Date:** 2026-08-17  
-**Project:** `/var/home/a/code/replicanta`  
+**Project:** `$PWD`  
 **Priority order:** Security → Performance → Architecture  
 **Goal:** Close all known critical/high bugs in the three categories without breaking the public CLI/TUI.
 
