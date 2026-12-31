@@ -1,5 +1,7 @@
 # Replicanta
 
+[![Sponsor on GitHub](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/awdemos)
+
 Replicanta runs small digital organisms in your terminal or browser. Each one senses your machine, keeps beliefs and memories, talks through a local language model, and can propose changes to its own behavior that you approve before they are applied.
 
 It is a neurosymbolic setup (symbolic reasoning plus a neural language model): a [Scallop](https://github.com/scallop-lang/scallop) symbolic reasoner, reached through the `scallopy` Python bindings, is coupled with a local LLM backend such as Ollama.
